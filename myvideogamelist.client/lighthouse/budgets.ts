@@ -119,20 +119,32 @@ interface Baseline {
  * had no element with a role before, so `aria-roles`, `aria-required-attr` and `aria-deprecated-role` did
  * not apply; now they do, and pass. Every other page, and the game page on a desktop, already drew a role,
  * and rounds as it did.
+ *
+ * Three rose a point with Lighthouse 13, which @lhci/cli 0.16.1 brought, with nothing on their pages
+ * changed: accessibility for browse on both form factors and for the profile on a desktop, 0.98 to 0.99.
+ * Measured on the same commit, master's 413d16a, in run 46416616768 with Lighthouse 12.6.1 and in run
+ * 46416944588 with 13.6.0, in the same Chromium. 13.6.0 weighs `aria-roles`, `label` and `select-name` at
+ * 10 where 12.6.1 weighed them at 7, counts `landmark-one-main` at 3 where it did not apply, and counts
+ * `autocomplete-valid` (the navbar's search, from 64rem) and `presentation-role-conflict` at 1, where the
+ * category did not hold them; `aria-allowed-role` and `image-redundant-alt`, at 1 each, stop applying.
+ * Every page passes all of them and fails what it failed before, so the same failure is a smaller share of
+ * a larger total: for browse, `heading-order`'s 3 of 191 becomes 3 of 201 on a phone and of 202 on a
+ * desktop, 0.9843 to 0.9851, and for the profile on a desktop 3 of 191 becomes 3 of 200, 0.9850, which
+ * round up. The profile on a phone goes from 0.9837 to 0.9841, and every other page rounds as it did.
  */
 const BASELINE: Record<FormFactor, Record<PageKey, Baseline>> = {
     mobile: {
         home: { accessibility: 1, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 651, performance: 0.85 },
-        games: { accessibility: 0.98, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 943, performance: 0.82 },
+        games: { accessibility: 0.99, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 943, performance: 0.82 },
         game: { accessibility: 0.97, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 2102, performance: 0.81 },
         profile: { accessibility: 0.98, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 772, performance: 0.83 },
         lists: { accessibility: 0.99, bestPractices: 1, seo: 0.66, consoleErrors: 0, kib: 796, performance: 0.76 },
     },
     desktop: {
         home: { accessibility: 1, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 651, performance: 1 },
-        games: { accessibility: 0.98, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 1107, performance: 0.99 },
+        games: { accessibility: 0.99, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 1107, performance: 0.99 },
         game: { accessibility: 0.97, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 2014, performance: 1 },
-        profile: { accessibility: 0.98, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 714, performance: 1 },
+        profile: { accessibility: 0.99, bestPractices: 1, seo: 1, consoleErrors: 0, kib: 714, performance: 1 },
         lists: { accessibility: 0.99, bestPractices: 1, seo: 0.66, consoleErrors: 0, kib: 796, performance: 0.99 },
     },
 };

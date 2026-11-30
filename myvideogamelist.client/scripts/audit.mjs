@@ -30,42 +30,12 @@ const ACCEPTED = {
     // The client's own lock file.
     '.': [],
     // Lighthouse CI's. The audit runs `lhci collect`, `assert` and `upload` to the filesystem, in
-    // Playwright's Chromium, launched by its path; nothing else of LHCI's runs, here or in CI.
-    lighthouse: [
-        {
-            advisory: 'https://github.com/advisories/GHSA-c475-qrg2-pj4r',
-            reason: "basic-ftp, under proxy-agent's support for proxy auto-config through get-uri: the audit "
-                + 'configures no proxy, so no FTP connection is made and Client.list() never runs. The fix is '
-                + "after 6.2.0, outside get-uri's ^5.0.2.",
-            until: '2027-01-24',
-        },
-        {
-            advisory: 'https://github.com/advisories/GHSA-jmr9-qjv8-65gv',
-            reason: "extract-zip, under @puppeteer/browsers, which unpacks a browser puppeteer downloads: this "
-                + 'tree has puppeteer-core, which runs no install script and downloads nothing, and the audit '
-                + 'launches Chromium by its path, so no archive is ever extracted. No version fixes it.',
-            until: '2027-01-24',
-        },
-        {
-            advisory: 'https://github.com/advisories/GHSA-7pqw-9j4j-h8q3',
-            reason: 'extract-zip, as above: no archive is ever extracted, and no version fixes it.',
-            until: '2027-01-24',
-        },
-        {
-            advisory: 'https://github.com/advisories/GHSA-ph9p-34f9-6g65',
-            reason: "tmp, under LHCI for `lhci open`, whose one call passes a fixed postfix, and under "
-                + "inquirer's editor prompt for `lhci wizard`: the audit runs neither. The fix is 0.2.6, outside "
-                + "LHCI's ^0.1.0 and external-editor's ^0.0.33.",
-            until: '2027-01-24',
-        },
-        {
-            advisory: 'https://github.com/advisories/GHSA-mrhx-c7xc-m3w5',
-            reason: 'zod 3, under chromium-bidi, which puppeteer-core loads only for the WebDriver BiDi protocol: '
-                + "LHCI launches Chromium with puppeteer's default, CDP, and the only messages are the local "
-                + "browser's. The fix is zod 4.6.6, outside chromium-bidi's ^3.24.1.",
-            until: '2027-01-24',
-        },
-    ],
+    // Playwright's Chromium, launched by its path; nothing else of LHCI's runs, here or in CI. Empty since
+    // @lhci/cli 0.16.1 (2026-11-30), whose tree has none of the five highs listed here before: basic-ftp
+    // is 6.2.6 under proxy-agent 8, zod is 4 under chromium-bidi, and neither extract-zip nor tmp is in it.
+    // A bump that clears an entry has to remove it in the same pull request, which Dependabot cannot do,
+    // so its update to this tree fails here until somebody does (ADR 0068 §9).
+    lighthouse: [],
     // The CDK CLI's, beside the CDK app (#339). A fix is taken by moving the pin in infra/package.json.
     '../infra': [],
 };

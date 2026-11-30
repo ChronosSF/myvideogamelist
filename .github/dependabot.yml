@@ -4,7 +4,9 @@
 # an unchanged source - would never move at all.
 #
 # None of the easing below touches security updates: they ignore the schedule and the cooldown,
-# arrive as soon as an advisory is published, and have their own limit of ten open pull requests.
+# arrive as soon as an advisory is published, and have their own limit of ten open pull requests. A
+# group applies to version updates unless it says `applies-to: security-updates`, so every group here
+# but Lighthouse CI's leaves them one pull request per vulnerable package.
 #
 # A group takes a package by its name and an update by its size, and a package a group turns away
 # for its size is still open to the groups after it. So the named groups take majors only, for
@@ -117,8 +119,15 @@ updates:
         update-types:
           - minor
           - patch
-  # Lighthouse CI, which keeps a lockfile of its own so that its dependencies stay out of the
-  # client's (ADR 0068). One direct dependency, so nothing to group.
+  # Lighthouse CI, which keeps a lockfile of its own so that its dependencies stay out of the client's
+  # (ADR 0068). One direct dependency, so nothing to group for version updates. Its security updates are
+  # grouped, because they are usually one change: 0068 §9 overrides nothing under LHCI, so an advisory
+  # whose fix is outside LHCI's ranges is fixed only by moving @lhci/cli, and ungrouped, three advisories
+  # came as three pull requests each carrying the same bump to 0.16.1 (#494, #510, #511).
+  #
+  # An update here fails CI as Dependabot opens it whenever it clears an advisory that audit.mjs accepts,
+  # or brings a Lighthouse that moves a score budgets.ts holds exactly: both are edits in the same pull
+  # request that Dependabot cannot make. Make them on its branch, or in a pull request that supersedes it.
   - package-ecosystem: npm
     directory: /myvideogamelist.client/lighthouse
     schedule:
@@ -126,6 +135,11 @@ updates:
     cooldown:
       default-days: 14
       semver-major-days: 30
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"
   # The CDK CLI that Deploy dev and scripts/dev-env.mjs run, pinned beside the CDK app (#339). It has
   # to read what the library above writes, which the Infrastructure job checks, so it moves on the same
   # schedule. One package, so nothing to group.

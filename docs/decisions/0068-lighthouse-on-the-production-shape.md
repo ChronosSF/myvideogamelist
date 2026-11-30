@@ -274,6 +274,16 @@ the five highs left (`basic-ftp`, `extract-zip`'s two, `tmp` and `zod`) with why
 it and a day to look again, so a new advisory here fails the job until somebody has judged it. An
 advisory with a fix in range is taken, as `body-parser`'s was.
 
+**What 0.16.1 made of it.** On 2026-11-30, `@lhci/cli` 0.16.1, which brings Lighthouse 13.6.0, left none
+of the five: `basic-ftp` is 6.2.6 under `proxy-agent` 8, `zod` is 4 under `chromium-bidi`, and neither
+`extract-zip` nor `tmp` is in the tree, so the list is empty. Dependabot had proposed that bump three
+times, once for each advisory it could fix, `basic-ftp`'s, `tmp`'s and `uuid`'s (#494, #510, #511), and
+none of the three could pass. The bump cleared every listed advisory, and an entry that matches nothing
+fails the audit; and Lighthouse 13 weighs accessibility's audits differently, so three of §5's exact
+baselines rose a point, as `budgets.ts` records. Both are edits Dependabot cannot make, so an update to
+this tree is taken by a pull request that makes them, on Dependabot's branch or superseding it. Its
+security updates are now one group in `.github/dependabot.yml`, so the next such bump arrives once.
+
 ### 10. axe in full, beside it
 
 Lighthouse's accessibility score runs a subset of axe-core's rules and folds them into one weighted
