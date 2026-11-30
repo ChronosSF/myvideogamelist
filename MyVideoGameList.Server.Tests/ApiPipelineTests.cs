@@ -357,4 +357,20 @@ public sealed class ApiPipelineTests
         Assert.Equal("6f84a2ed08be4a3e5fd1b8b777dd3a5fdff7f9a5", version.GetProperty("sha").GetString());
         Assert.Equal("2026-10-15T09:00:00Z", version.GetProperty("builtAt").GetString());
     }
+
+    [Fact]
+    public async Task Hsts_AsProgramConfiguresIt_IsTheOnePolicyTheEdgeSendsToo()
+    {
+        // The edge sends StrictTransport's values on every document (ADR 0112), and the API sends these on
+        // its own answers under the same host: one host, one policy, whichever response a browser reads.
+        await using var api = new Api();
+
+        var hsts = api.Services
+            .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.HttpsPolicy.HstsOptions>>().Value;
+
+        Assert.Equal(TimeSpan.FromDays(365), hsts.MaxAge);
+        Assert.Equal(MyVideoGameList.Server.Security.StrictTransport.MaxAge, hsts.MaxAge);
+        Assert.True(hsts.IncludeSubDomains);
+        Assert.False(hsts.Preload);
+    }
 }

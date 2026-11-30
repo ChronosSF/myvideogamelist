@@ -16,7 +16,8 @@
  * that a name which only redirects does, and - with --alb - that the balancer
  * does not answer directly. With the pair as `user:password` it checks the rest: health, that both
  * processes answer the commit that was deployed, the crawler headers, SITE_URL, every route's
- * Cache-Control, that the cache hits where it should and never where it must not, that a 404 is a
+ * Cache-Control and the HSTS every document carries, that the cache hits where it should and never where it must not, that a page the edge
+ * serves from its cache runs its scripts by the nonce in the policy it was served with, that a 404 is a
  * 404, and that the write guard survives the edge; with --limiter, that the eleventh wrong password
  * is a 429, at the cost of the caller's own login
  * budget for five minutes. Prints one line per check and exits 1 if any failed. Nothing here
@@ -48,6 +49,7 @@
 import { resolveCname } from 'node:dns/promises';
 
 import { runAws } from './aws-cli.mjs';
+import { scriptsAdmitted } from './document-nonce.mjs';
 import { site } from './site.mjs';
 
 const ARGS = process.argv.slice(2);
@@ -103,6 +105,9 @@ async function get(path, { auth = false, method = 'GET', headers = {}, payload =
 }
 
 const cache = (r) => r.headers.get('cache-control') ?? '(none)';
+/** A Strict-Transport-Security value as its directives, lower case and sorted, so two spellings of one policy are equal. */
+const hsts = (r) => (r.headers.get('strict-transport-security') ?? '')
+    .split(';').map((d) => d.trim().toLowerCase().replace(/\s*=\s*/, '=')).filter(Boolean).sort().join('; ') || '(none)';
 const xcache = (r) => (r.headers.get('x-cache') ?? '(none)').replace(' from cloudfront', '');
 const stamp = () => Math.random().toString(36).slice(2, 10);
 
@@ -449,11 +454,15 @@ async function crawlers() {
     }
     const api = await get('/api/home', { auth: true });
     report(/noindex/.test(api.headers.get('x-robots-tag') ?? ''), 'API responses carry X-Robots-Tag: noindex', api.headers.get('x-robots-tag') ?? '(none)');
+    apiStrictTransport = hsts(api);
     const sitemap = await get('/sitemaps/pages.xml', { auth: true });
     const locs = [...sitemap.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
     report(sitemap.status === 200 && locs.length > 0 && locs.every((l) => l.startsWith(SITE)),
         `SITE_URL arrived: every <loc> in /sitemaps/pages.xml begins ${SITE}`, `${sitemap.status}, ${locs.length} entries`);
 }
+
+/** What the API's answer sent as Strict-Transport-Security, which every document is held to (ADR 0112). */
+let apiStrictTransport = null;
 
 async function cacheHeaders() {
     // ADR 0013's policies, read through CloudFront.
@@ -469,12 +478,24 @@ async function cacheHeaders() {
         '/admin': 'private, no-store',
         '/calendar': 'private, no-store',
     };
+    const documents = [];
     for (const [path, policy] of Object.entries(expected)) {
         const r = await get(path, { auth: true });
         report(r.status === 200 && cache(r) === policy, `${path} says ${policy}`, `${r.status}, ${cache(r)}`);
+        documents.push(r);
     }
     const missing = await get(`/no-such-page-${stamp()}`, { auth: true });
     report(missing.status === 404 && /s-maxage=60\b/.test(cache(missing)), 'a 404 is a real 404 with s-maxage=60', `${missing.status}, ${cache(missing)}`);
+    documents.push(missing);
+
+    // HSTS on the documents, shared and private, a 404 included, which the edge's response headers policy
+    // adds as the API sends it on its own answers: one host, one policy (ADR 0112). A year, every name
+    // under the host, and never the preload list's directive, which is the domain owner's call (ADR 0033).
+    const found = [...new Set(documents.map(hsts))];
+    const expectedHsts = 'includesubdomains; max-age=31536000';
+    report(apiStrictTransport === expectedHsts && found.length === 1 && found[0] === expectedHsts,
+        "every document carries the API's Strict-Transport-Security: max-age=31536000; includeSubDomains, no preload",
+        `documents: ${found.join(' | ')}; the API: ${apiStrictTransport ?? '(not asked)'}`);
 }
 
 async function cacheBehaviour() {
@@ -533,6 +554,19 @@ async function cacheBehaviour() {
     const page = await get(`/games/${GAME}`, { auth: true });
     const again = await get(`/games/${GAME}`, { auth: true });
     report(/^(Hit|RefreshHit)$/.test(xcache(again)), `/games/${GAME} is served from the edge on the second request`, `${xcache(page)}, then ${xcache(again)}`);
+
+    // A shared page's scripts run by the nonce its render drew, which only the header names (ADR 0053).
+    // The edge keeps the two together only because it stores them together: anything there that sets,
+    // rewrites or removes Content-Security-Policy on a document, or a validator that lets a 304 freshen
+    // the header over the stored body, parts them, and the page runs none of its scripts with nothing in
+    // any log. So it is asked of the copies the edge served, one through each behaviour that keeps
+    // documents, never of an answer from the origin, which is always whole (#437).
+    for (const [path, copy] of [[`/games/${GAME}`, again], ['/ (the signed-in copy)', flaggedAgain]]) {
+        const scripts = scriptsAdmitted(copy.headers.get('content-security-policy'), copy.body);
+        report(/^(Hit|RefreshHit)$/.test(xcache(copy)) && scripts.ok,
+            `${path}, served from the edge, runs every script by the nonce or hash its own policy names`,
+            `${xcache(copy)}; ${scripts.detail}`);
+    }
 
     for (const path of ['/lists', '/user']) {
         const a = await get(path, { auth: true });

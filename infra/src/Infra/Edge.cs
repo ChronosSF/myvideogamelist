@@ -4,6 +4,7 @@ using Amazon.CDK.AWS.CloudFront;
 using Amazon.CDK.AWS.CloudFront.Origins;
 using Amazon.CDK.AWS.ElasticLoadBalancingV2;
 using Constructs;
+using MyVideoGameList.Server.Security;
 
 namespace Infra;
 
@@ -143,6 +144,35 @@ public sealed class Edge : Construct
             QueryStringBehavior = OriginRequestQueryStringBehavior.None(),
         });
 
+        // HSTS on the documents, which nothing gave it before: the API sends its own through UseHsts, and
+        // the SSR server sends none (ADR 0112). The API's values, from the constants it reads too, so that
+        // a page and the API it calls send the host one policy. On every behaviour, /api/* included, and
+        // over the origin's where it sends one, so that whatever a browser is answered with by this
+        // distribution, the policy in it is this one.
+        //
+        // HSTS and nothing else: no other security header, no custom header, no CORS, no removal. Above
+        // all never Content-Security-Policy, which on a document names the nonce its render drew. A policy
+        // that set, rewrote or removed it would part the header from the body it was drawn for, and every
+        // page the edge served would run none of its scripts (ADR 0053 §2). dev-check.mjs holds a copy the
+        // edge served to its own policy, which is the check that would see it (#437).
+        var headers = new ResponseHeadersPolicy(this, "Headers", new ResponseHeadersPolicyProps
+        {
+            ResponseHeadersPolicyName = $"{site.Prefix}-headers",
+            Comment = "HSTS as the API sends it, and nothing else: never Content-Security-Policy, which carries a document's nonce",
+            SecurityHeadersBehavior = new ResponseSecurityHeadersBehavior
+            {
+                StrictTransportSecurity = new ResponseHeadersStrictTransportSecurity
+                {
+                    AccessControlMaxAge = Duration.Days(StrictTransport.MaxAgeDays),
+                    IncludeSubdomains = StrictTransport.IncludeSubDomains,
+                    Preload = StrictTransport.Preload,
+                    Override = true,
+                },
+            },
+        });
+
+        // Every behaviour is made here, so none can be added without the headers policy, the function or
+        // the redirect to HTTPS.
         BehaviorOptions Behaviour(ICachePolicy cache, IOriginRequestPolicy originRequest, AllowedMethods? methods = null) => new()
         {
             Origin = origin,
@@ -150,6 +180,7 @@ public sealed class Edge : Construct
             AllowedMethods = methods ?? AllowedMethods.ALLOW_GET_HEAD,
             CachePolicy = cache,
             OriginRequestPolicy = originRequest,
+            ResponseHeadersPolicy = headers,
             FunctionAssociations = onEveryBehaviour,
         };
 

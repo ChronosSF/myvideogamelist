@@ -42,11 +42,13 @@ builder.Services.AddProxyHeaders(builder.Configuration);
 // HSTS. A year, subdomains included, so dev.myvideogamelist.net cannot be reached over plain
 // HTTP either. Preload is deliberately off: submission to the browsers' preload list is a
 // commitment that is slow and awkward to undo, and it belongs to whoever owns the domain rather
-// than to a default in a source file.
+// than to a default in a source file. The values are StrictTransport's, which the edge sends on the
+// documents too, so that a page and the API it calls send the host one policy (ADR 0112).
 builder.Services.AddHsts(options =>
 {
-    options.MaxAge = TimeSpan.FromDays(365);
-    options.IncludeSubDomains = true;
+    options.MaxAge = StrictTransport.MaxAge;
+    options.IncludeSubDomains = StrictTransport.IncludeSubDomains;
+    options.Preload = StrictTransport.Preload;
 });
 builder.Services.AddMemoryCache();
 // Retry, a circuit breaker, a per-attempt timeout and IGDB's four-a-second limit, and outside all of
