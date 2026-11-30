@@ -16,7 +16,8 @@
  * that a name which only redirects does, and - with --alb - that the balancer
  * does not answer directly. With the pair as `user:password` it checks the rest: health, that both
  * processes answer the commit that was deployed, the crawler headers, SITE_URL, every route's
- * Cache-Control, that the cache hits where it should and never where it must not, that a 404 is a
+ * Cache-Control, that the cache hits where it should and never where it must not, that a page the edge
+ * serves from its cache runs its scripts by the nonce in the policy it was served with, that a 404 is a
  * 404, and that the write guard survives the edge; with --limiter, that the eleventh wrong password
  * is a 429, at the cost of the caller's own login
  * budget for five minutes. Prints one line per check and exits 1 if any failed. Nothing here
@@ -48,6 +49,7 @@
 import { resolveCname } from 'node:dns/promises';
 
 import { runAws } from './aws-cli.mjs';
+import { scriptsAdmitted } from './document-nonce.mjs';
 import { site } from './site.mjs';
 
 const ARGS = process.argv.slice(2);
@@ -533,6 +535,19 @@ async function cacheBehaviour() {
     const page = await get(`/games/${GAME}`, { auth: true });
     const again = await get(`/games/${GAME}`, { auth: true });
     report(/^(Hit|RefreshHit)$/.test(xcache(again)), `/games/${GAME} is served from the edge on the second request`, `${xcache(page)}, then ${xcache(again)}`);
+
+    // A shared page's scripts run by the nonce its render drew, which only the header names (ADR 0053).
+    // The edge keeps the two together only because it stores them together: anything there that sets,
+    // rewrites or removes Content-Security-Policy on a document, or a validator that lets a 304 freshen
+    // the header over the stored body, parts them, and the page runs none of its scripts with nothing in
+    // any log. So it is asked of the copies the edge served, one through each behaviour that keeps
+    // documents, never of an answer from the origin, which is always whole (#437).
+    for (const [path, copy] of [[`/games/${GAME}`, again], ['/ (the signed-in copy)', flaggedAgain]]) {
+        const scripts = scriptsAdmitted(copy.headers.get('content-security-policy'), copy.body);
+        report(/^(Hit|RefreshHit)$/.test(xcache(copy)) && scripts.ok,
+            `${path}, served from the edge, runs every script by the nonce or hash its own policy names`,
+            `${xcache(copy)}; ${scripts.detail}`);
+    }
 
     for (const path of ['/lists', '/user']) {
         const a = await get(path, { auth: true });

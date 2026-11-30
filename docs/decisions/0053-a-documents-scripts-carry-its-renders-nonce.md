@@ -209,8 +209,9 @@ reaches it.
 
 - **Nothing at the edge sets, rewrites or removes `Content-Security-Policy` on a document.** #109's
   HSTS policy is the first edge change since this record, and it never carries this header. A
-  cache-hit check in `scripts/dev-check.mjs` is the only test that would see a split; it is listed on
-  #109.
+  cache-hit check in `scripts/dev-check.mjs` is the only test that would see a split: for a copy of a
+  game page and of the home page the edge served, every script carries the nonce the header names or
+  is one the header names by its hash (`scripts/document-nonce.mjs`, #437).
 - **A document never carries a validator.** An `ETag` middleware added for speed would reopen the
   first failure in §2.
 - **A HEAD never carries the content policy.**
