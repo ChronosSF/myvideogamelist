@@ -11,8 +11,8 @@ namespace MyVideoGameList.Server.Errors;
 /// <remarks>
 /// <para>
 /// Through <c>ValidationProblem</c>, so through MVC's problem details factory, and so with the request's
-/// <c>traceId</c> (ADR 0034 §5, ADR 0059). Hand-built, as <c>{ errors: [...] }</c>, it was the one refusal
-/// of a sign-up that a report could not be matched to a log line by.
+/// <c>traceId</c> (ADR 0034 §5, ADR 0059). Hand-built, as <c>{ errors: [...] }</c>, it was one of the two
+/// refusals of a sign-up, with Cloudflare's, that a report could not be matched to a log line by.
 /// </para>
 /// <para>
 /// Keyed by field, the shape <c>[ApiController]</c>'s own validation gives the same form, so a sign-up

@@ -56,7 +56,10 @@ public sealed class ApiPipelineTests
 
         public IIgdbService Igdb { get; } = Substitute.For<IIgdbService>();
 
-        /// <summary>Cloudflare, which a sign-up asks first. Unset, it vouches for nobody.</summary>
+        /// <summary>
+        /// Cloudflare, which a sign-up asks first. Unset, it answers <see cref="TurnstileVerdict.Passed"/>,
+        /// the enum's default, so a test that means a refusal has to say so.
+        /// </summary>
         public ITurnstile Turnstile { get; } = Substitute.For<ITurnstile>();
 
         /// <summary>Where a sign-up's account is written, which needs a database these tests do not have.</summary>
