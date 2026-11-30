@@ -34,7 +34,8 @@ export function scriptsAdmitted(policy, body) {
     let byHash = 0;
     let data = 0;
     const refused = [];
-    for (const [, attributes, text] of body.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    // An end tag may carry anything between its name and its `>`, which a browser ignores.
+    for (const [, attributes, text] of body.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
         if (/\btype\s*=\s*["']?application\/ld\+json\b/i.test(attributes)) {
             data++;
             continue;
