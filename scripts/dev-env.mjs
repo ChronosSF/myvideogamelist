@@ -384,6 +384,12 @@ function status() {
     if (edgeAlarms !== null && !/DELETE_COMPLETE/.test(edgeAlarms) && app === null) {
         console.log(`  note: ${NAMES.edgeAlarmsStack} outlived the application stack and watches a distribution that is gone. Park again to destroy it.`);
     }
+    // Up with nothing watching its edge: a resume whose alarm deploy failed carries on and gates the pipeline
+    // on, and the pipeline never deploys the alarms, so this note is where that stays visible (ADR 0110).
+    if (appUp && !stands(edgeAlarms)) {
+        console.log(`  note: ${NAMES.appStack} is up and ${NAMES.edgeAlarmsStack} is ${edgeAlarms ?? 'absent'}, so nothing watches the edge. `
+            + `Deploy it: cdk deploy ${NAMES.edgeAlarmsStack} --exclusively --profile ${PROFILE} -c env=${ENV}`);
+    }
     if (stands(edgeAlarms) && !stands(edgeAlerts)) {
         console.log(`  note: the edge's alarms stand, and ${NAMES.edgeAlertsStack}, whose topic they send to, does not: they tell nobody (infra/README.md, "Alarms").`);
     }
