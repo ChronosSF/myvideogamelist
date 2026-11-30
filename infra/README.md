@@ -12,9 +12,11 @@ The stacks, split by lifetime, named `Mvgl-<env>-<part>`:
 | `Costs` | long-lived | Cost Anomaly Detection: a monitor of the account's spending per service, and a daily email of what it finds (ADR 0111) |
 | `EdgeCert` | long-lived, `us-east-1` | the certificate CloudFront uses |
 | `Alerts` | long-lived | the topic the alarms send to, and the owner's email subscription to it (ADR 0080) |
+| `EdgeAlerts` | long-lived, `us-east-1` | the same again, for the edge's alarms, which CloudFront's Region obliges to live there (ADR 0110) |
 | `Migrate` | each release | the task that runs the migration bundle |
 | `Waf` | disposable, `us-east-1` | the web ACL on the distribution, its one rate rule, and the log of what it refuses (ADR 0098) |
 | `App` | disposable | the balancer, both services, the distribution in front of the balancer, the DNS alias, the alarms |
+| `EdgeAlarms` | disposable, `us-east-1` | the alarms on the distribution and its viewer-request function (ADR 0110) |
 
 Context: `env` (required) and `imageTag` (the git SHA; without it `Migrate` and `App` synthesise
 with an error the CLI refuses to deploy over, so nothing falls back to `latest`).
@@ -34,7 +36,7 @@ installed (#339). A `cdk` installed globally is whatever version it was when ins
 
 The long-lived stacks are deployed from a developer machine; the pipeline deploys `Migrate` and
 `App` only, as the deploy role the `Data` stack creates, and `scripts/dev-env.mjs` makes and destroys
-`Waf` around `App`. The balancer admits CloudFront's
+`Waf` and `EdgeAlarms` around `App`. The balancer admits CloudFront's
 origin-facing prefix list and nothing else, so there is no way to reach the environment except
 through the distribution, and no parameter that would open one.
 
@@ -74,7 +76,9 @@ Three things to know before deploying any of it:
 In this order, and any time before the day:
 
 1. `EdgeCert` and `Data`, by name. `Alerts` is there already, for SES, and `Costs` can go beside it
-   ([Cost anomalies](#cost-anomalies)).
+   ([Cost anomalies](#cost-anomalies)). `EdgeAlerts` too, in `us-east-1`, after its parameter there, and
+   confirmed ([Alarms](#alarms)): `resume` deploys the edge's alarms beside `App`, and they send to its
+   topic.
 
    ```bash
    npx cdk deploy Mvgl-prod-EdgeCert Mvgl-prod-Data --exclusively --profile mvgl-prod -c env=prod
@@ -88,7 +92,8 @@ In this order, and any time before the day:
 2. What is set by hand, each as dev's was: IGDB's pair in `mvgl/prod/igdb`, a widget's pair in
    `mvgl/prod/turnstile` ([Turnstile, for sign-up](#turnstile-for-sign-up)), the basic-auth pair in the
    `mvgl-prod-basic-auth` store ([The edge](#the-edge)), and `/mvgl/prod/admin-account-id` holding
-   `none` ([Who the admin is](#who-the-admin-is)).
+   dev's admin's account id, which the move carries over unchanged, rather than `none`
+   ([Who the admin is](#who-the-admin-is), ADR 0109).
 3. The `prod` GitHub environment: required reviewers, deployments from `master` only, the variables
    `AWS_ROLE_ARN` (`Data`'s `DeployRoleArn` output), `AWS_REGION`, `AWS_ACCOUNT_ID` and
    `PROD_DEPLOY_ENABLED` set to `false`, and the secret `PROD_BASIC_AUTH`, the pair as
@@ -99,7 +104,9 @@ In this order, and any time before the day:
 ### The first deploy
 
 Made by hand, because it takes the domain from the holding page, and the pipeline only ever updates
-an application stack that exists.
+an application stack that exists. **Dev's accounts and lists go first**: the first `resume` migrates the
+database, and the move restores only into one that holds nothing, so the day starts with
+[Moving dev's accounts and lists](#moving-devs-accounts-and-lists) and comes here at its step 6.
 
 ```bash
 node scripts/dev-env.mjs resume --env prod
@@ -154,6 +161,153 @@ cdk deploy Mvgl-prod-Holding --profile mvgl-prod -c env=prod
   gives an alternate domain name to one distribution at a time, and the records would collide too:
   destroy this stack first. The destroy empties the bucket itself. `dev-env.mjs resume --env prod`
   refuses to deploy `App` while this stack exists.
+
+### Moving dev's accounts and lists
+
+Dev's database moves into production's at launch, before production's first migration (ADR 0109). A task
+in dev's VPC dumps it, in a session that cannot write, into a bucket in production's account; a task in
+production's VPC restores it into production's database, which has to hold nothing, in one transaction.
+Each counts what it read: the migrations, every table's rows and every sequence, and the dump's digest.
+`scripts/move-data.mjs` runs them and compares the counts. The stacks are `Mvgl-dev-MoveOut` and
+`Mvgl-prod-MoveIn`, deployed by hand for the day and destroyed after it.
+
+**Rehearsed on dev on 2026-11-25**, inside dev's account, into a stand-in made as `Data` makes a
+database, while dev was open. Times are UTC.
+
+| | |
+|---|---|
+| Started | 14:18:01, from `node scripts/move-data.mjs rehearse` |
+| The stack, the stand-in included | 14:18:08 to 14:23:34, 5 m 26 s. RDS made the stand-in PostgreSQL 18.3, as dev's is |
+| The dump | 14:23:38 to 14:24:42, 1 m 3 s for the task. pg_dump 18.7 ran for under a second and wrote 347,426 bytes, and the upload took 4 s |
+| A restore named by another digest | 14:24:42 to 14:25:44, refused with exit code 5 before it touched the stand-in |
+| The restore | 14:25:44 to 14:26:46, 1 m 2 s for the task. The download took 4 s and pg_restore a second, into the stand-in the refusal had left empty |
+| The restore again | 14:26:46 to 14:27:50, refused with exit code 3: the stand-in held 113 relations |
+| Dev's migration task, at dev's tag, on the stand-in | 14:27:50 to 14:28:43: "No migrations were applied. The database is already up to date." |
+| What was compared | the live database just before the dump, just after it, and the copy: the same 39 lines, 35 migrations, the row count of each of 27 tables and the last value of each of 11 sequences. The digest the restore read was the one the dump wrote |
+| Removed | 14:28:43 to 14:31:15, 2 m 31 s, and the account read clean |
+
+Most of each task's minute is Fargate starting it, not the data, which is small. This was the fourth run
+that day, and the first of the code as it is here: the third had passed at 09:45 before the review of #507
+added the refusal of another dump. The two before that failed and removed what they had made; why, and what
+changed, is ADR 0109's last paragraph.
+
+#### Ahead of the day
+
+1. **Rehearse again**, the week before, with the `mvgl-dev` profile signed in. It deploys
+   `Mvgl-dev-MoveRehearsal`, dumps the live database, sees a restore named by another digest refused,
+   restores into a stand-in, sees a second restore refused, migrates the stand-in, compares, and removes
+   everything, then reads the account to show it.
+   Cents, once:
+
+   ```bash
+   node scripts/move-data.mjs rehearse
+   ```
+
+   `--keep` stops before the removal; `node scripts/move-data.mjs clean --rehearsal` does it later, the
+   same day, since the stand-in bills by the hour and holds everybody's data.
+2. **Production's `EdgeCert` and `Data`**, and everything [Before the first deploy](#before-the-first-deploy)
+   lists, with `/mvgl/prod/admin-account-id` holding dev's admin's id: ids move unchanged. **Not
+   production's first `resume`**, which migrates the database: the restore refuses one that holds anything.
+3. **Dev's test accounts deleted**, by their owner.
+4. **The two halves**, from `infra/`:
+
+   ```bash
+   npx cdk deploy Mvgl-dev-MoveOut --exclusively --profile mvgl-dev -c env=dev
+   ```
+
+   ```bash
+   npx cdk deploy Mvgl-prod-MoveIn --exclusively --profile mvgl-prod -c env=prod
+   ```
+
+5. **The members told**, on Discord: when dev stops, that their lists move, and that they sign in again
+   at `myvideogamelist.net` with the same password.
+
+#### On the day
+
+Both profiles signed in, from the repository root.
+
+1. **One commit on both sides.** Run `Deploy dev` and then `Deploy prod` from the same head of master,
+   with nothing merged between them. `dump` prints the tag dev's database was last migrated at, and
+   `node scripts/dev-env.mjs status --env prod` production's newest.
+2. **Dev stops taking writes.** The gate first, so no run of Deploy dev brings the API back, then the API,
+   which is the only writer, its background work included:
+
+   ```bash
+   gh variable set DEV_DEPLOY_ENABLED --repo ChronosSF/myvideogamelist --env dev --body false
+   ```
+
+   ```bash
+   aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service api --desired-count 0
+   aws ecs wait services-stable --profile mvgl-dev --cluster mvgl-dev --services api
+   ```
+
+   From here every page of dev's that needs the API answers the site's error page, "502 Bad Gateway", and
+   nothing a member does there is saved.
+3. **The dump.** It refuses while the API runs, and fails if the counts moved while it ran:
+
+   ```bash
+   node scripts/move-data.mjs dump
+   ```
+
+4. **The restore.** It first reads the newest dump's log in dev's account, and stops if its upload did not
+   finish or its counts moved. Then it restores that dump and no other, named by its digest, and compares
+   the copy with what the dump counted:
+
+   ```bash
+   node scripts/move-data.mjs restore
+   ```
+
+5. **The dump deleted** and both halves destroyed. It reads the bucket empty before it destroys:
+
+   ```bash
+   node scripts/move-data.mjs clean
+   ```
+
+6. **[The first deploy](#the-first-deploy)**, as it is written: the first `resume` finds dev's migrations
+   applied and migrates nothing that is not newer, then the holding page goes and the second `resume`
+   makes `App`.
+7. **Sign in through the door as the admin.** Your lists are there and `/admin` opens.
+8. **Open the door** (ADR 0103 §5), and tell the members.
+9. **Park dev**: `node scripts/dev-env.mjs park`. Its database is wiped by its owner once production has
+   run long enough that nothing will be wanted from it.
+
+#### If something goes wrong
+
+- **The dump fails, or says the counts moved**: production was not touched. Find what still writes, then
+  `dump` again; the next dump replaces the object.
+- **The restore stops before it starts**, because the newest dump's upload did not finish or its counts
+  moved, or the restore task refuses with exit code 5 because the bucket holds another dump than that one:
+  nothing was written. `dump` again.
+- **The restore fails** before it says it restored: pg_restore runs in one transaction, so production's
+  database is as empty as before. Run `restore` again from the same dump.
+- **The restore is refused**, exit code 3: production's database already holds something, because its
+  first `resume` ran before the move or a restore already succeeded. Nothing was written. How to empty it
+  is not rehearsed (#465).
+- **The restore committed and then failed**, exit code 4 or any failure after its "restored in" line:
+  `ANALYZE` or the count of the copy did not finish, so nothing was compared. Production's database holds
+  the copy and refuses another restore. Do not open the door; emptying it is not rehearsed.
+- **The restore succeeded and does not compare**: do not open the door. As above, emptying production's
+  database is not rehearsed.
+- **Going back altogether**, at any point before the door opens: dev's database was only read. `clean`,
+  then the API back and the gate on, and the members told:
+
+  ```bash
+  aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service api --desired-count 1
+  ```
+
+  ```bash
+  gh variable set DEV_DEPLOY_ENABLED --repo ChronosSF/myvideogamelist --env dev --body true
+  ```
+
+- **After the door opens** there is no going back that keeps what members did on production.
+
+#### What only the day proves
+
+The rehearsal ran both halves in one account. The write into another account's bucket, the read of an
+object another account wrote, the bucket's denials against production's own administrators, production's
+database as its `Data` stack makes it, its first `resume` finding nothing to migrate, every member's
+password, and the admin's id opening `/admin` are proved by the day itself, before the door opens (ADR
+0109 §8).
 
 ## Production's SES, for dev's email
 
@@ -321,7 +475,12 @@ master's stops before it builds, since it would run old steps against new code. 
 release on a non-zero exit, deploys `App`, waits for both services, invalidates the distribution
 and waits for that too, then checks target health and the site through the distribution: a 401
 without the basic-auth pair, and with it `/readyz` and `/` answering 200; or, where the stack's
-`BasicAuth` output is `off`, all three answering 200 with no pair (ADR 0101). The distribution id is
+`BasicAuth` output is `off`, all three answering 200 with no pair (ADR 0101). Last, `/version` and
+`/api/version` have to answer the commit the run built, so a release that left either process on an
+older image fails. Neither answer is kept at the edge: `/api/*` is never cached, and `/version` says
+`private, no-store`, which the pages policy's minimum TTL of 0 obeys (both were a `Miss` on every
+request when this was written). So the check asks up to six times, ten seconds apart, only to outlast
+a request that fails on the way. The distribution id is
 read from the `App` stack's outputs, since it changes on every resume. It never deploys `Waf`: `App`
 reads the web ACL's ARN from that stack when it deploys, so a change to the rule reaches dev by hand or
 with the next resume ([The rate rule](#the-rate-rule)).
@@ -480,8 +639,8 @@ beside `RequestsPerFiveMinutes` in `src/Infra/WafStack.cs`.
   ```
 - **It costs about $6 a month awake**: $5 for the ACL and $1 for the rule, prorated by the hour, and $0.60 a
   million requests. Nothing parked.
-- **No alarm yet.** WAF reports a CloudFront ACL's metrics in `us-east-1`, so an alarm on it needs a topic
-  there, which is #434's.
+- **No alarm yet.** WAF reports a CloudFront ACL's metrics in `us-east-1`, where `EdgeAlerts`' topic now is
+  (ADR 0110), so one would send there and cost what each of the edge's alarms does.
 
 **Proving it, on the resume after it first deploys.** `scripts/dev-check.mjs` with the profile signed in
 checks that the distribution names the ACL, that the ACL holds the one rule and that it logs. Then a burst
@@ -528,6 +687,22 @@ Every alarm also says when it is back to OK. **The address is never in the repos
 public: it is a Parameter Store value the owner sets in the environment's account, which the stack
 reads on every deploy.
 
+**Two more watch the edge**: what CloudFront answers by itself, which never reaches the balancer: a viewer-request
+function that throws, such as the door with no key in its store, and an origin CloudFront cannot reach
+(ADR 0110). CloudFront's metrics are in `us-east-1`, and an alarm watches only its own Region's, so
+these live there, in `EdgeAlarms`, and send to a second topic there, the `EdgeAlerts` stack's, with the
+same name and a subscription of its own. `EdgeAlarms` reads the distribution's id from `App`, so it is
+disposable as `App` is: `dev-env.mjs resume` deploys it after `App`, `park` destroys it first, and the
+pipeline, which keeps the distribution, never deploys it.
+
+| Name | Fires when |
+|---|---|
+| `mvgl-<env>-edge-5xx-rate` | 5% of the distribution's answers, five at least, were 5xx, in 2 of 3 five-minute windows |
+| `mvgl-<env>-edge-function-errors` | the viewer-request function threw, in any five minutes; made only where the function runs: behind the door, or where a name only redirects, which today is production alone |
+
+They cost $0.10 per metric an alarm reads a month: $0.20 for dev while `App` stands, $0.30 for
+production, before CloudWatch's free allowance (ADR 0110).
+
 **Once, before the first deploy that carries alarms**, in this order, from the repository root with
 the `mvgl-dev` profile signed in. In Git Bash put `MSYS_NO_PATHCONV=1` in front of every command
 naming a path that starts with `/`, or it is rewritten into a Windows path:
@@ -545,6 +720,28 @@ The next `App` deploy - the pipeline's, or a resume - brings the alarms. Deploye
 they would alarm into a topic that does not exist, and nobody would be told.
 
 A new address is the same two commands, with `--overwrite` on the first, and a new confirmation.
+
+**The edge's, once per environment**, the same way in `us-east-1`. The stack reads the parameter by
+its name, and no AWS guide says a name finds another Region's, so it is set there as well, with the
+same address:
+
+```bash
+aws ssm put-parameter --profile mvgl-dev --region us-east-1 --name /mvgl/dev/alarm-email --type String --value "<address>"
+```
+
+```bash
+cdk deploy Mvgl-dev-EdgeAlerts --profile mvgl-dev -c env=dev
+```
+
+Confirm that subscription too, within two days. Then `App` has to be deployed once
+more, by a run of Deploy dev or a resume, because the alarms read an output it gains with this
+change, and then, unless that was a resume, which does it itself:
+
+```bash
+cdk deploy Mvgl-dev-EdgeAlarms --exclusively --profile mvgl-dev -c env=dev
+```
+
+`--exclusively`, as every deploy of a stack that reads `App` is: without it the CLI deploys `App` too.
 
 **Proving it, after that `App` deploy.** Five alarms, each `OK` or `INSUFFICIENT_DATA`:
 
@@ -576,6 +773,19 @@ or two first, so there is a call to find; `failed` in place of `succeeded` finds
 ```bash
 aws logs filter-log-events --profile mvgl-dev --log-group-name /mvgl/dev/api --filter-pattern '{ ($.Category = "MyVideoGameList.Server.Observability.IgdbCalls") && ($.State.Outcome = "succeeded") }' --max-items 3 --query "events[].message"
 ```
+
+**The edge's, after `EdgeAlarms` is deployed.** `dev-check.mjs` with the profile signed in asks AWS
+whether each topic has a confirmed subscription, whether the 5xx alarm watches the distribution `App`
+has now, and whether the function's alarm is there exactly where the function runs. Each email:
+
+```bash
+aws cloudwatch set-alarm-state --profile mvgl-dev --region us-east-1 --alarm-name mvgl-dev-edge-5xx-rate --state-value ALARM --state-reason "Testing the alarm email"
+```
+
+The function's metric has never been published here, since no function of ours has thrown, so its
+name is the guide's until the first error; behind the door, `aws cloudwatch list-metrics --region
+us-east-1 --namespace AWS/CloudFront --metric-name FunctionExecutionErrors` lists it once there has
+been one.
 
 And on the next release deployed after these: no task-stopped email and no `unhealthy-target`. A
 deploy stops the old tasks by the scheduler's hand and starts the new targets as "initial", neither
@@ -753,10 +963,10 @@ table names and counts.
 
 The balancer, not the containers, is what an idle environment pays for, so the lever that matters
 is destroying the `App` stack; stopping the database afterwards reaches the idle floor
-(ADR 0044). `node scripts/dev-env.mjs park` does both in that order, then destroys the web ACL's
-stack, and gates the pipeline off; `resume` starts the database, migrates it at the newest pushed
-tag, deploys the web ACL's stack and then `App` at that tag, checks the site through the
-distribution and gates it back on; `status` says which cost row the
+(ADR 0044). `node scripts/dev-env.mjs park` does both in that order, the edge's alarms first,
+then destroys the web ACL's stack, and gates the pipeline off; `resume` starts the database,
+migrates it at the newest pushed tag, deploys the web ACL's stack, then `App` at that tag and the
+edge's alarms on its distribution, checks the site through the distribution and gates it back on; `status` says which cost row the
 environment is on. Run Deploy dev first: parked, it builds master's images and stops, which makes
 master's head the newest tag `resume` finds. The migrations are `resume`'s because that run skips
 them along with the deploy: the newest tag can need migrations the database never had, and a failed
@@ -766,18 +976,21 @@ distribution, so a park and a resume each take several minutes longer than the s
 would; a resume creates a new distribution with a new id, and nothing is cached across one.
 `resume` proves the door is on - a 401 without credentials - and, with `MVGL_DEV_BASIC_AUTH` set
 to the pair as `user:password`, that `/healthz` answers through it. Of a stack deployed open it
-proves `/healthz` answers with no pair, and `status` says which the stack is.
+proves `/healthz` answers with no pair, and `status` says which the stack is. Wherever it asks
+`/healthz` itself, open or with the pair, it then asks `/version` and `/api/version`, and leaves the
+gate off unless both answer the commit the deployed tag names.
 
 `node scripts/dev-check.mjs` is the acceptance test, the walkthrough's Phase 11 as a program: run
 it after any change to the stacks and after every resume. It asks the site whether it is behind
 basic auth and, signed in to AWS, holds the answer against the `App` stack's `BasicAuth` output;
 of an open site it runs everything below with no pair. Behind the door, without the pair it checks the door,
-the three exempt paths and the redirect; with it, health, the crawler headers, `SITE_URL`, every
+the three exempt paths and the redirect; with it, health, that both processes answer one commit (and,
+with the profile signed in, the one ECS runs), the crawler headers, `SITE_URL`, every
 route's `Cache-Control`, where the cache hits and where it never may, that a 404 is a 404, and
 that the write guard survives the edge. `--alb <dns name>` adds the check that the balancer does
 not answer directly. With the `mvgl-dev` profile signed in it first asks AWS whether the web ACL is
 on the distribution, and last whether the run itself stayed under half the rate rule's limit; it
-sends 42 requests the rule counts with the pair.
+sends 45 requests the rule counts with the pair, and 44 of an open site.
 
 ## Things that will bite you
 
@@ -822,7 +1035,8 @@ sends 42 requests the rule counts with the pair.
   confirmed within two days, and the unsubscribe link at the foot of every alarm's email removes it
   with one click. Either way CloudFormation still believes in it, so no deploy brings it back. The
   mend is to destroy `Alerts` and deploy it again - the alarms find the new topic by its name - and
-  confirm again.
+  confirm again. `EdgeAlerts` the same, in `us-east-1`. `dev-check.mjs` says when either has no
+  confirmed subscription.
 
 - **The IGDB alarm counts an Information line.** The API writes one line per IGDB call under the
   category `MyVideoGameList.Server.Observability.IgdbCalls` (ADR 0080), and the two metric filters in

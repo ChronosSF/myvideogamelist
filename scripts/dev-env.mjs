@@ -25,11 +25,12 @@
  * HOW TO RUN IT
  * ---------------------------------------------------------------------------------------------
  *   node scripts/dev-env.mjs status             what exists, and which cost row that is
- *   node scripts/dev-env.mjs park               destroy the App stack, stop the database, destroy
- *                                               the web ACL's stack, gate off
+ *   node scripts/dev-env.mjs park               destroy the edge's alarms and the App stack, stop
+ *                                               the database, destroy the web ACL's stack, gate off
  *   node scripts/dev-env.mjs resume             start the database, migrate it at the newest tag,
- *                                               deploy the web ACL's stack, then App at that tag,
- *                                               wait for both services, check the site, gate on
+ *                                               deploy the web ACL's stack, then App at that tag
+ *                                               and the edge's alarms on its distribution, wait for
+ *                                               both services, check the site, gate on
  *   node scripts/dev-env.mjs resume --tag <sha> the same, at a tag of your choosing
  *
  * Options on every command: --env <name> (default dev), --profile <aws profile> (default
@@ -47,7 +48,9 @@
  * /healthz answers Healthy through it. Without the variable the gate still goes on: target health
  * is what `ecs wait services-stable` already proved, and the variable is the stronger proof.
  * Where the stack was deployed open (its BasicAuth output is `off`, ADR 0101), the proof is /healthz
- * answering Healthy to nobody in particular, and the pair is not sent.
+ * answering Healthy to nobody in particular, and the pair is not sent. Where it could ask /healthz itself,
+ * open or with the pair, `resume` then asks /version and /api/version too, and keeps the gate off unless
+ * both answer the commit the tag it deployed names (ADR 0059, #433).
  *
  * ---------------------------------------------------------------------------------------------
  * WHAT IT DOES NOT DO
@@ -95,6 +98,10 @@ const NAMES = {
     // The web ACL on the distribution, in CloudFront's Region whatever the profile's is (ADR 0098).
     wafStack: `Mvgl-${ENV}-Waf`,
     edgeRegion: 'us-east-1',
+    // The edge's alarms, beside CloudFront's metrics, which read the distribution's id from the App stack,
+    // and the long-lived stack whose topic they send to (ADR 0110).
+    edgeAlarmsStack: `Mvgl-${ENV}-EdgeAlarms`,
+    edgeAlertsStack: `Mvgl-${ENV}-EdgeAlerts`,
     // Production's holding page, in the same Region, which answers by the names its application stack
     // takes: the two cannot both be deployed (ADR 0066 §8). No other environment has one.
     holdingStack: `Mvgl-${ENV}-Holding`,
@@ -171,11 +178,13 @@ function cdkEntry() {
     fail('The CDK CLI is not installed: npm ci --prefix infra');
 }
 
-function cdk(args) {
+/** `allowFailure` for a step whose failure the caller reports itself: the answer is then whether it worked. */
+function cdk(args, { allowFailure = false } = {}) {
     const full = ['--profile', PROFILE, '-c', `env=${ENV}`, ...args];
     show('cdk', full);
     const r = spawnSync(process.execPath, [cdkEntry(), ...full], { cwd: INFRA, stdio: 'inherit' });
-    if (r.status !== 0) fail(`cdk ${args[0]} ${args[1]} failed with exit code ${r.status}`);
+    if (r.status !== 0 && !allowFailure) fail(`cdk ${args[0]} ${args[1]} failed with exit code ${r.status}`);
+    return r.status === 0;
 }
 
 function gh(args) {
@@ -216,6 +225,15 @@ function basicAuth() {
     const r = aws(['cloudformation', 'describe-stacks', '--stack-name', NAMES.appStack,
         '--query', "Stacks[0].Outputs[?OutputKey=='BasicAuth'].OutputValue | [0]"], { allowFailure: true });
     return r.ok && r.value === 'off' ? 'off' : 'on';
+}
+
+/**
+ * Whether a stack stands with what it made: not absent, and not one whose creation never finished, failed and
+ * rolled back, or is being deleted. A first create that failed is ROLLBACK_COMPLETE, which exists and holds
+ * nothing.
+ */
+function stands(status) {
+    return status !== null && !/^(REVIEW_IN_PROGRESS|CREATE_IN_PROGRESS|CREATE_FAILED|ROLLBACK_|DELETE_)/.test(status);
 }
 
 function databaseStatus() {
@@ -298,6 +316,41 @@ async function healthy(door, attempts = 18) {
     return false;
 }
 
+/**
+ * Both processes say they were built from the commit `tag` names (ADR 0059): the SSR server at /version
+ * and the API at /api/version, each `{ sha, builtAt }` with the full commit, of which the tag is the first
+ * twelve characters. Neither answer is kept at the edge: /api/* is never cached, and /version says
+ * `private, no-store`, which the pages policy's minimum TTL of 0 obeys. And `services-stable` returns only
+ * once each service is down to one deployment. So the first answer should be the release's, and the few
+ * tries are for a request that fails on the way, not for a cache to catch up.
+ *
+ * Asked only where /healthz was: behind the door without the pair it cannot be, and says so.
+ * Answers null when it was not asked, and otherwise whether both answered the tag.
+ */
+async function answersTag(door, tag, attempts = 6) {
+    const pair = door === 'off' ? undefined : process.env[WHERE.basicAuthVariable];
+    if (door !== 'off' && !pair) return null;
+    const headers = pair ? { authorization: `Basic ${Buffer.from(pair).toString('base64')}` } : {};
+    for (const path of ['/version', '/api/version']) {
+        const url = `https://${NAMES.host}${path}`;
+        let found = null;
+        for (let i = 1; i <= attempts; i++) {
+            try {
+                const response = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+                found = response.ok ? (await response.json())?.sha ?? null : `a ${response.status}`;
+            } catch (error) {
+                found = error.cause?.code ?? error.name;
+            }
+            if (typeof found === 'string' && found.startsWith(tag)) break;
+            note(`  ${url}: ${found ?? 'no sha'} (attempt ${i} of ${attempts}, expecting ${tag}…)`);
+            if (i < attempts) await new Promise((resolve) => setTimeout(resolve, 10_000));
+        }
+        if (typeof found !== 'string' || !found.startsWith(tag)) return false;
+        note(`  ${url}: ${found}`);
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The pipeline's gate. The variable lives on the GitHub environment the deploy job declares
 // (ADR 0044, D-6). Until that environment exists the pipeline does not either, so a missing
@@ -333,6 +386,8 @@ function gateValue() {
 function status() {
     const app = stackStatus(NAMES.appStack);
     const waf = stackStatus(NAMES.wafStack, NAMES.edgeRegion);
+    const edgeAlarms = stackStatus(NAMES.edgeAlarmsStack, NAMES.edgeRegion);
+    const edgeAlerts = stackStatus(NAMES.edgeAlertsStack, NAMES.edgeRegion);
     const data = stackStatus(NAMES.dataStack);
     const db = databaseStatus();
     const running = services();
@@ -344,6 +399,8 @@ function status() {
     console.log(`  ${NAMES.appStack}:  ${app ?? 'absent'}`);
     if (app !== null) console.log(`  basic auth at the edge: ${basicAuth()}`);
     console.log(`  ${NAMES.wafStack}:  ${waf ?? 'absent'} (${NAMES.edgeRegion})`);
+    console.log(`  ${NAMES.edgeAlarmsStack}:  ${edgeAlarms ?? 'absent'} (${NAMES.edgeRegion})`);
+    console.log(`  ${NAMES.edgeAlertsStack}:  ${edgeAlerts ?? 'absent'} (${NAMES.edgeRegion}, long-lived, deployed by hand)`);
     // Production's holding page answers by the names its application stack takes, so which of the two
     // is there is the first thing to know about it (ADR 0066 §8, 0103).
     if (WHERE.production) {
@@ -361,6 +418,18 @@ function status() {
     const row = appUp && dbUp ? COST.awake : appUp ? COST.broken : dbUp ? COST.appOnly : COST.parked;
     console.log(`  cost row: ${row}`);
     if (wafUp && app === null) console.log(`  note: ${COST.aclLeft}.`);
+    if (edgeAlarms !== null && !/DELETE_COMPLETE/.test(edgeAlarms) && app === null) {
+        console.log(`  note: ${NAMES.edgeAlarmsStack} outlived the application stack and watches a distribution that is gone. Park again to destroy it.`);
+    }
+    // Up with nothing watching its edge: a resume whose alarm deploy failed carries on and gates the pipeline
+    // on, and the pipeline never deploys the alarms, so this note is where that stays visible (ADR 0110).
+    if (appUp && !stands(edgeAlarms)) {
+        console.log(`  note: ${NAMES.appStack} is up and ${NAMES.edgeAlarmsStack} is ${edgeAlarms ?? 'absent'}, so nothing watches the edge. `
+            + `Deploy it: cdk deploy ${NAMES.edgeAlarmsStack} --exclusively --profile ${PROFILE} -c env=${ENV}`);
+    }
+    if (stands(edgeAlarms) && !stands(edgeAlerts)) {
+        console.log(`  note: the edge's alarms stand, and ${NAMES.edgeAlertsStack}, whose topic they send to, does not: they tell nobody (infra/README.md, "Alarms").`);
+    }
     if (app === 'DELETE_FAILED') {
         console.log(`  note: ${NAMES.appStack} failed to delete and still bills. CloudFormation's events say why; park again once that is fixed.`);
     }
@@ -381,6 +450,16 @@ function park() {
     // The gate first: a Deploy dev run started while the stack is being destroyed must not
     // redeploy it, and if the gate cannot be set at all, nothing is torn down.
     gate(false);
+
+    // The edge's alarms first: they read the distribution's id from App, and a destroy of App would take
+    // them along anyway, since cdk destroys a stack's dependents with it. By name, so that one left over
+    // from a park that stopped halfway, with App already gone, goes too (ADR 0110).
+    if (stackStatus(NAMES.edgeAlarmsStack, NAMES.edgeRegion) === null) {
+        note(`${NAMES.edgeAlarmsStack} is already gone.`);
+    } else {
+        note(`Destroying ${NAMES.edgeAlarmsStack} in ${NAMES.edgeRegion}: the edge's alarms.`);
+        cdk(['destroy', NAMES.edgeAlarmsStack, '--exclusively', '-c', 'imageTag=parked', '--force']);
+    }
 
     const app = stackStatus(NAMES.appStack);
     if (app === null) {
@@ -617,6 +696,21 @@ async function resume() {
     // distribution, so this takes several minutes longer than the services alone would.
     cdk(['deploy', NAMES.appStack, '--exclusively', '-c', `imageTag=${tag}`, '--require-approval', 'never']);
 
+    // The edge's alarms, which read the new distribution's id from App, so after it, and before the checks
+    // below: an environment that is up is watched (ADR 0110). They send to a topic another stack makes, by
+    // its name, and alarm into nothing until it stands: said, not refused, so that deploying that stack
+    // later needs no second resume. And a failure here is said, not fatal either: App is up and billing by
+    // now, and stopping would leave it so with the gate off, for want of alarms one command restores.
+    const edgeAlerts = stackStatus(NAMES.edgeAlertsStack, NAMES.edgeRegion);
+    if (!stands(edgeAlerts)) {
+        note(`${NAMES.edgeAlertsStack} is ${edgeAlerts ?? 'not deployed'} in ${NAMES.edgeRegion}, so the edge's alarms will tell nobody until it stands `
+            + '(infra/README.md, "Alarms").');
+    }
+    note(`Deploying ${NAMES.edgeAlarmsStack} in ${NAMES.edgeRegion}: the edge's alarms, on the new distribution.`);
+    const watched = cdk(['deploy', NAMES.edgeAlarmsStack, '--exclusively', '-c', `imageTag=${tag}`, '--require-approval', 'never'],
+        { allowFailure: true });
+    if (!watched) note(`${NAMES.edgeAlarmsStack} did not deploy; the resume carries on, and says so again at the end.`);
+
     note('Waiting for both services to be stable…');
     aws(['ecs', 'wait', 'services-stable', '--cluster', NAMES.cluster, '--services', 'api', 'ssr']);
 
@@ -636,7 +730,24 @@ async function resume() {
             ? 'Healthy, through the distribution.'
             : `The door is on: a 401 without credentials. Set ${WHERE.basicAuthVariable} to user:password for the stronger check.`);
 
+    // What answers is what was deployed: an image built from another commit, or without the commit at all
+    // ("unknown"), is a release this run did not make, and the gate stays off as it does for an unhealthy site.
+    note(`Checking that /version and /api/version answer the commit ${tag} names.`);
+    const deployed = await answersTag(door, tag);
+    if (deployed === false) {
+        fail(`The site does not answer the commit ${tag} names at /version and /api/version, so the gate stays off. `
+            + `${NAMES.appStack} was deployed at ${tag}: the images under that tag were built from another commit, or `
+            + 'without one. Their build arguments are in the deploy workflow; resume again at a tag it pushed.');
+    }
+    if (deployed === null) note(`Which commit answers was not asked: it is behind the door, and ${WHERE.basicAuthVariable} is not set.`);
+
     gate(true);
+    if (!watched) {
+        note('');
+        note(`The environment is up and gated on, and nothing watches its edge: ${NAMES.edgeAlarmsStack} failed to deploy, `
+            + 'and its output above says why. Once that is fixed:');
+        note(`  cdk deploy ${NAMES.edgeAlarmsStack} --exclusively --profile ${PROFILE} -c env=${ENV} -c imageTag=${tag}`);
+    }
     console.log('');
     status();
 }
