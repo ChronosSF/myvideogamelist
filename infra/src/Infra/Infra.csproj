@@ -40,6 +40,9 @@
     <!-- What the Turnstile secret holds until its pair is set by hand, which the API reads as no keys
          (ADR 0092): the API's own constant, so the placeholder it recognises is the one written here. -->
     <Compile Include="..\..\..\MyVideoGameList.Server\Security\TurnstilePlaceholder.cs" Link="TurnstilePlaceholder.cs" />
+    <!-- The site's HSTS policy, which the API sends on its answers and the edge on everything else
+         (ADR 0112): the API's own constants, so that one host sends one policy. -->
+    <Compile Include="..\..\..\MyVideoGameList.Server\Security\StrictTransport.cs" Link="StrictTransport.cs" />
   </ItemGroup>
 
 </Project>

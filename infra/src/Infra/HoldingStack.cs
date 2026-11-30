@@ -8,6 +8,7 @@ using Amazon.CDK.AWS.Route53.Targets;
 using Amazon.CDK.AWS.S3;
 using Amazon.CDK.AWS.S3.Deployment;
 using Constructs;
+using MyVideoGameList.Server.Security;
 using Distribution = Amazon.CDK.AWS.CloudFront.Distribution;
 
 namespace Infra;
@@ -86,8 +87,9 @@ public sealed class HoldingStack : Stack
         // The headers the app's documents carry (entry.server.tsx, ADR 0033 §5), with the content
         // policy this page can afford, and HSTS as 0033 states it: a year, subdomains included,
         // preload off - that list is slow to leave, and is the domain owner's call, not a default's.
-        // The app's documents do not send HSTS yet (#109), so this is the first response at the
-        // apex that does. From a browser's first visit, every name under the domain, at any depth,
+        // The same constants as the API's and the app's edge (StrictTransport, ADR 0112), so the apex
+        // says the same before production takes it as after. This was the first response at the apex
+        // to send it. From a browser's first visit, every name under the domain, at any depth,
         // has to answer over HTTPS with a valid certificate, or not at all; each response restarts
         // the year, so destroying this stack does not withdraw it (ADR 0066 §6).
         var headers = new ResponseHeadersPolicy(this, "Headers", new ResponseHeadersPolicyProps
@@ -110,9 +112,9 @@ public sealed class HoldingStack : Stack
                 },
                 StrictTransportSecurity = new ResponseHeadersStrictTransportSecurity
                 {
-                    AccessControlMaxAge = Duration.Days(365),
-                    IncludeSubdomains = true,
-                    Preload = false,
+                    AccessControlMaxAge = Duration.Days(StrictTransport.MaxAgeDays),
+                    IncludeSubdomains = StrictTransport.IncludeSubDomains,
+                    Preload = StrictTransport.Preload,
                     Override = true,
                 },
             },
