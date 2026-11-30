@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MyVideoGameList.Server.DTOs;
@@ -192,10 +193,11 @@ public class PasswordResetFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         var weak = await ResetAsync(browser, link, "short");
 
-        await weak.ExpectAsync(HttpStatusCode.BadRequest);
-        var body = await weak.Content.ReadAsStringAsync();
-        Assert.Contains("\"errors\":[", body);
-        Assert.DoesNotContain("invalidLink", body);
+        // Answered as a sign-up's weak password is (#273): every one of Identity's reasons, beside the field.
+        var problem = await weak.ReadAsync<ValidationProblemDetails>(HttpStatusCode.BadRequest);
+        Assert.Equal(2, problem.Errors["Password"].Length);
+        Assert.True(problem.Extensions.ContainsKey("traceId"));
+        Assert.False(problem.Extensions.ContainsKey("invalidLink"));
 
         await (await ResetAsync(browser, link, NewPassword)).ExpectAsync(HttpStatusCode.NoContent);
     }

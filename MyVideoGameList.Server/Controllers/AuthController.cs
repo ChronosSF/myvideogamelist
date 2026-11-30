@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyVideoGameList.Server.DTOs;
+using MyVideoGameList.Server.Errors;
 using MyVideoGameList.Server.Models;
 using MyVideoGameList.Server.Security;
 using MyVideoGameList.Server.Services;
@@ -55,8 +56,11 @@ public class AuthController(
         switch (await turnstile.VerifyAsync(dto.TurnstileToken, HttpContext.Connection.RemoteIpAddress, cancellationToken))
         {
             case TurnstileVerdict.Refused:
-                return BadRequest(new AuthMessageDto(
-                    "We could not confirm that you are a person. Please complete the check again."));
+                // Beside the token, as the sign-up with no token at all is refused by [Required].
+                ModelState.AddModelError(
+                    nameof(RegisterDto.TurnstileToken),
+                    "We could not confirm that you are a person. Please complete the check again.");
+                return ValidationProblem(ModelState);
             case TurnstileVerdict.NotConfigured:
                 return SignUpUnavailable();
         }
@@ -76,7 +80,10 @@ public class AuthController(
         var result = await claims.RegisterAsync(user, dto.Password);
 
         if (!result.Succeeded)
-            return BadRequest(new { errors = result.Errors.Select(e => e.Description) });
+        {
+            IdentityRefusals.AddTo(ModelState, result.Errors);
+            return ValidationProblem(ModelState);
+        }
 
         var sent = await confirmation.SendAsync(user);
         return Ok(new RegisterResultDto(EmailSent: sent == EmailSend.Sent));
@@ -102,7 +109,7 @@ public class AuthController(
     /// </summary>
     /// <remarks>
     /// A <c>ProblemDetails</c> from MVC's factory, so that it carries the trace id like every other failure
-    /// of ours (ADR 0034), where this controller's refusals of a person's input are a sentence alone.
+    /// of ours (ADR 0034), as each of a sign-up's refusals does, through <c>ValidationProblem</c>.
     /// </remarks>
     private ObjectResult SignUpUnavailable() => Problem(
         title: "Signing up is not available",
@@ -342,7 +349,10 @@ public class AuthController(
             return Conflict(new AuthMessageDto("Your account changed at the same moment. Please try again."));
 
         if (!result.Succeeded)
-            return BadRequest(new { errors = result.Errors.Select(e => e.Description) });
+        {
+            IdentityRefusals.AddTo(ModelState, result.Errors);
+            return ValidationProblem(ModelState);
+        }
 
         return NoContent();
     }

@@ -154,10 +154,14 @@ describe('Setting a new password, on the page the link opens', () => {
         window.history.replaceState(null, '', '/reset-password#user=user-1&token=secret');
         renderApp({
             'POST /api/auth/reset-password': () => json({
-                errors: [
-                    "Passwords must have at least one digit ('0'-'9').",
-                    'Passwords must be at least 8 characters.',
-                ],
+                title: 'One or more validation errors occurred.',
+                status: 400,
+                errors: {
+                    Password: [
+                        "Passwords must have at least one digit ('0'-'9').",
+                        'Passwords must be at least 8 characters.',
+                    ],
+                },
             }, 400),
         }, true);
 

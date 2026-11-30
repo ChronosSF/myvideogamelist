@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UNSAFE_ErrorResponseImpl } from 'react-router';
-import { RATE_LIMITED, REQUEST_HEADER, apiFetch, bodyOf, isRateLimited, problemMessage, refusedWith } from '@/lib/api';
+import {
+    RATE_LIMITED, REQUEST_HEADER, apiFetch, bodyOf, everyMessageIn, isRateLimited, messageIn, problemMessage, refusedWith,
+} from '@/lib/api';
 
 function lastCall() {
     const mock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
@@ -105,5 +107,37 @@ describe("the edge's 429", () => {
         expect(refusedWith(new Response(null, { status: 500 }), 'Failed to update list. Please try again.'))
             .toBe('Failed to update list. Please try again.');
         expect(refusedWith(null, 'Failed to update list. Please try again.')).toBe('Failed to update list. Please try again.');
+    });
+});
+
+describe('a refusal of a form, read for the page', () => {
+    // A sign-up whose password Identity refused on two counts and whose name it refused on a third (#273).
+    const refused = {
+        title: 'One or more validation errors occurred.',
+        status: 400,
+        errors: {
+            Password: ['Passwords must be at least 8 characters.', "Passwords must have at least one digit ('0'-'9')."],
+            UserName: ["Username 'alex' is already taken."],
+        },
+        traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+    };
+
+    it('is every sentence of every field, for a form Identity judges', () => {
+        expect(everyMessageIn(refused, 'Registration failed')).toBe(
+            "Passwords must be at least 8 characters. Passwords must have at least one digit ('0'-'9'). "
+            + "Username 'alex' is already taken.");
+    });
+
+    it('is the first sentence alone, for every other write', () => {
+        expect(messageIn(refused, 'Registration failed')).toBe('Passwords must be at least 8 characters.');
+    });
+
+    it("is the problem's own sentence, or the fallback, where no field was refused", () => {
+        expect(everyMessageIn({ title: 'Signing up is not available', detail: 'Try again later.' }, 'Registration failed'))
+            .toBe('Try again later.');
+        expect(everyMessageIn({ message: 'This link has expired.', invalidLink: true }, 'Could not set it'))
+            .toBe('This link has expired.');
+        expect(everyMessageIn({ errors: {} }, 'Registration failed')).toBe('Registration failed');
+        expect(everyMessageIn(null, 'Registration failed')).toBe('Registration failed');
     });
 });

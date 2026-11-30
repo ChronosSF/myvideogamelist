@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -9,7 +11,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using MyVideoGameList.Server.DTOs;
 using MyVideoGameList.Server.Observability;
+using MyVideoGameList.Server.Security;
 using MyVideoGameList.Server.Services;
 using MyVideoGameList.Server.Services.Import;
 using NSubstitute;
@@ -52,6 +56,12 @@ public sealed class ApiPipelineTests
 
         public IIgdbService Igdb { get; } = Substitute.For<IIgdbService>();
 
+        /// <summary>Cloudflare, which a sign-up asks first. Unset, it vouches for nobody.</summary>
+        public ITurnstile Turnstile { get; } = Substitute.For<ITurnstile>();
+
+        /// <summary>Where a sign-up's account is written, which needs a database these tests do not have.</summary>
+        public IUserNameClaimService Claims { get; } = Substitute.For<IUserNameClaimService>();
+
         /// <summary>Configuration the test sets, over whatever the shell running it has.</summary>
         public Dictionary<string, string?> Settings { get; } = new()
         {
@@ -84,6 +94,10 @@ public sealed class ApiPipelineTests
 
                 services.RemoveAll<IIgdbService>();
                 services.AddSingleton(Igdb);
+                services.RemoveAll<ITurnstile>();
+                services.AddSingleton(Turnstile);
+                services.RemoveAll<IUserNameClaimService>();
+                services.AddSingleton(Claims);
 
                 // The hourly sweep, which has no database to sweep here.
                 foreach (var sweep in services.Where(service => service.ImplementationType == typeof(ImportRetentionService)).ToList())
@@ -96,10 +110,18 @@ public sealed class ApiPipelineTests
         public async Task<(HttpResponseMessage Response, string Body)> SendAsync(
             HttpMethod method,
             string path,
-            string? traceparent = null)
+            string? traceparent = null,
+            object? write = null)
         {
             using var request = new HttpRequestMessage(method, path);
             if (traceparent is not null) request.Headers.TryAddWithoutValidation("traceparent", traceparent);
+
+            // A write the page sends, with the guard's header, as apiFetch sends every one.
+            if (write is not null)
+            {
+                request.Content = JsonContent.Create(write);
+                request.Headers.Add(CsrfHeaderMiddleware.HeaderName, "1");
+            }
 
             // Read to its end, so that every line the request writes has been written.
             var response = await CreateClient().SendAsync(request);
@@ -118,6 +140,14 @@ public sealed class ApiPipelineTests
 
     private static string TraceIdIn(string problemDetails) =>
         JsonDocument.Parse(problemDetails).RootElement.GetProperty("traceId").GetString() ?? "";
+
+    /// <summary>A sign-up as the page sends it, with a token from the widget.</summary>
+    private static readonly RegisterDto SignUp = new("alex@test.local", "password-1", "alex", "turnstile-token");
+
+    /// <summary>The sentences a validation problem keeps beside one field.</summary>
+    private static IEnumerable<string?> ErrorsIn(string validationProblem, string field) =>
+        JsonDocument.Parse(validationProblem).RootElement.GetProperty("errors").GetProperty(field)
+            .EnumerateArray().Select(sentence => sentence.GetString());
 
     private static string HeaderOf(HttpResponseMessage response) =>
         response.Headers.GetValues(TraceIds.HeaderName).Single();
@@ -231,6 +261,39 @@ public sealed class ApiPipelineTests
             entry.Message.Contains("alice")
             || entry.State.Any(pair => $"{pair.Value}".Contains("alice"))
             || entry.Scopes.Any(pair => $"{pair.Value}".Contains("alice")));
+    }
+
+    [Fact]
+    public async Task Register_ThatIdentityRefuses_IsAValidationProblemKnownByTheRendersTraceId()
+    {
+        // Written by hand until #273, and so the one refusal of a sign-up with no traceId to report.
+        await using var api = new Api();
+        var taken = new IdentityErrorDescriber().DuplicateUserName("alex");
+        api.Turnstile.VerifyAsync(default!, default, default).ReturnsForAnyArgs(TurnstileVerdict.Passed);
+        api.Claims.RegisterAsync(default!, default!).ReturnsForAnyArgs(IdentityResult.Failed(taken));
+
+        var (response, body) = await api.SendAsync(
+            HttpMethod.Post, "/api/auth/register", Traceparent, SignUp);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(TraceId, TraceIdIn(body));
+        Assert.Equal(taken.Description, ErrorsIn(body, "UserName").Single());
+    }
+
+    [Fact]
+    public async Task Register_ThatCloudflareRefuses_IsAValidationProblemKnownByTheRendersTraceId()
+    {
+        await using var api = new Api();
+        api.Turnstile.VerifyAsync(default!, default, default).ReturnsForAnyArgs(TurnstileVerdict.Refused);
+
+        var (response, body) = await api.SendAsync(
+            HttpMethod.Post, "/api/auth/register", Traceparent, SignUp);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(TraceId, TraceIdIn(body));
+        Assert.Contains("person", ErrorsIn(body, "TurnstileToken").Single());
+        await api.Claims.DidNotReceiveWithAnyArgs().RegisterAsync(default!, default!);
     }
 
     [Fact]

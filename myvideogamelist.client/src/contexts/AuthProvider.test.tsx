@@ -459,7 +459,11 @@ describe('AuthProvider registering', () => {
     it('sends a fresh token after a refusal, since the API spent the last one asking Cloudflare', async () => {
         const actor = quickActor();
         const answers = [
-            json({ message: 'We could not confirm that you are a person. Please complete the check again.' }, 400),
+            json({
+                title: 'One or more validation errors occurred.',
+                status: 400,
+                errors: { TurnstileToken: ['We could not confirm that you are a person. Please complete the check again.'] },
+            }, 400),
             json({ emailSent: true }),
         ];
         const api = await openSignUp({ 'POST /api/auth/register': () => answers.shift() ?? empty(500) });
@@ -523,10 +527,14 @@ describe('AuthProvider registering', () => {
 
     it('shows the refusals only the API can make: a name that is taken, and one that is reserved', async () => {
         // Availability is a question for the database and the reserved list lives on the server, so
-        // both arrive as refusals — in Identity's shape and in a ValidationProblemDetails.
+        // both arrive as refusals beside the name: Identity's and the [UserName] attribute's.
         const actor = quickActor();
         const answers = [
-            json({ errors: ["Username 'alex' is already taken."] }, 400),
+            json({
+                title: 'One or more validation errors occurred.',
+                status: 400,
+                errors: { UserName: ["Username 'alex' is already taken."] },
+            }, 400),
             json({
                 title: 'One or more validation errors occurred.',
                 status: 400,
@@ -551,7 +559,11 @@ describe('AuthProvider registering', () => {
         const actor = quickActor();
         await openSignUp({
             'POST /api/auth/register': () => json({
-                errors: ['Passwords must be at least 8 characters.', "Passwords must have at least one digit ('0'-'9')."],
+                title: 'One or more validation errors occurred.',
+                status: 400,
+                errors: {
+                    Password: ['Passwords must be at least 8 characters.', "Passwords must have at least one digit ('0'-'9')."],
+                },
             }, 400),
         });
 
@@ -560,6 +572,27 @@ describe('AuthProvider registering', () => {
         const alert = await screen.findByRole('alert');
         expect(alert).toHaveTextContent('Passwords must be at least 8 characters.');
         expect(alert).toHaveTextContent("Passwords must have at least one digit ('0'-'9').");
+    });
+
+    it('shows the reasons for every field Identity refused, the name and the address beside each other', async () => {
+        const actor = quickActor();
+        await openSignUp({
+            'POST /api/auth/register': () => json({
+                title: 'One or more validation errors occurred.',
+                status: 400,
+                errors: {
+                    UserName: ["Username 'alex' is already taken."],
+                    Email: ["Email 'alex@test.local' is already taken."],
+                },
+                traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+            }, 400),
+        });
+
+        await signUp(actor, 'alex');
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent("Username 'alex' is already taken.");
+        expect(alert).toHaveTextContent("Email 'alex@test.local' is already taken.");
     });
 
     it('stays open, signed out and saying so, when the API cannot be reached', async () => {
