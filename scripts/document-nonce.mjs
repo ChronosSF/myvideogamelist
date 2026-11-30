@@ -31,6 +31,8 @@ export function scriptsAdmitted(policy, body) {
     // policy naming none of the three directives says nothing about scripts and is passed over.
     const policies = (policy ?? '').split(',').map(scriptSources).filter((sources) => sources !== null);
     if (policies.length === 0) return { ok: false, detail: 'no policy names script-src-elem, script-src or default-src' };
+    const twice = policies.find((p) => p.twice !== undefined);
+    if (twice) return { ok: false, detail: `a policy names ${twice.twice} twice` };
 
     const nonce = policies.flatMap((p) => p.nonces)[0] ?? null;
     if (nonce === null) return { ok: false, detail: 'no nonce in the policy' };
@@ -44,18 +46,21 @@ export function scriptsAdmitted(policy, body) {
             refused.push(script.unfinished);
             continue;
         }
-        if (/\btype\s*=\s*["']?application\/ld\+json\b/i.test(script.attributes)) {
+        const attributes = attributesOf(script.attributes);
+        if (attributes.get('type')?.trim().toLowerCase() === 'application/ld+json') {
             data++;
             continue;
         }
-        const carried = /\bnonce\s*=\s*["']([^"']*)["']/i.exec(script.attributes)?.[1];
-        const hash = `sha256-${createHash('sha256').update(script.text, 'utf8').digest('base64')}`;
+        const carried = attributes.get('nonce');
+        // A script by src runs what the src names, never its own text, so only its nonce can admit it.
+        const external = attributes.has('src');
+        const hash = external ? null : `sha256-${createHash('sha256').update(script.text, 'utf8').digest('base64')}`;
         const refusedBy = policies.findIndex((p) => !(p.nonces.includes(carried) || p.hashes.includes(hash)));
         if (refusedBy >= 0) {
             const which = policies.length > 1 ? ` by policy ${refusedBy + 1} of ${policies.length}` : '';
             refused.push(carried !== undefined
                 ? `nonce ${carried ? `${carried.slice(0, 6)}…` : '(empty)'}${which}`
-                : /\bsrc\s*=/i.test(script.attributes)
+                : external
                     ? `a script by src with no nonce${which}`
                     : `an inline script neither carrying the nonce nor named by its hash${which}`);
         } else if (policies.every((p) => p.nonces.includes(carried))) {
@@ -75,13 +80,17 @@ export function scriptsAdmitted(policy, body) {
 /**
  * The nonces and hashes of the directive that governs a script element in one policy: script-src-elem,
  * or script-src without it, or default-src without both, the order MDN gives. Null for a policy that
- * names none of them.
+ * names none of them. A policy naming any directive twice is answered with that name, for the caller to
+ * fail on rather than guess which of the two a browser keeps.
  */
 function scriptSources(onePolicy) {
-    const directives = new Map(onePolicy.split(';')
-        .map((directive) => directive.trim().split(/\s+/))
-        .filter(([name]) => name)
-        .map(([name, ...sources]) => [name.toLowerCase(), sources]));
+    const directives = new Map();
+    for (const [name, ...sources] of onePolicy.split(';').map((directive) => directive.trim().split(/\s+/))) {
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (directives.has(key)) return { twice: key, nonces: [], hashes: [] };
+        directives.set(key, sources);
+    }
     const sources = directives.get('script-src-elem') ?? directives.get('script-src') ?? directives.get('default-src');
     if (sources === undefined) return null;
 
@@ -95,12 +104,26 @@ function scriptSources(onePolicy) {
 }
 
 /**
+ * A start tag's attributes by name, in lower case, the first of a name kept as the parser keeps it. A
+ * name is a whole attribute, so `data-nonce` is not `nonce` and `data-type` is not `type`.
+ */
+function attributesOf(text) {
+    const attributes = new Map();
+    for (const [, name, double, single, bare] of text.matchAll(/([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+        const key = name.toLowerCase();
+        if (!attributes.has(key)) attributes.set(key, double ?? single ?? bare ?? '');
+    }
+    return attributes;
+}
+
+/**
  * Every script element in `body`, in order, as the parser reads one: from its start tag to the first end
- * tag after it, whatever comes between. A start with no end, or a start tag never closed, is reported
- * rather than skipped, since everything after it would be that script's.
+ * tag after it, whatever comes between. A tag's name ends at whitespace, `/` or `>`, so `<script-x>` and
+ * `</script-x>` are other tags. A start with no end, or a start tag never closed, is reported rather than
+ * skipped, since everything after it would be that script's.
  */
 function* scriptsIn(body) {
-    const start = /<script\b/gi;
+    const start = /<script(?=[\t\n\f\r />])/gi;
     for (let opened = start.exec(body); opened !== null; opened = start.exec(body)) {
         const closed = body.indexOf('>', opened.index);
         if (closed < 0) {
@@ -108,7 +131,7 @@ function* scriptsIn(body) {
             return;
         }
         // An end tag may carry anything between its name and its `>`, which a browser ignores.
-        const end = /<\/script\b[^>]*>/gi;
+        const end = /<\/script(?=[\t\n\f\r />])[^>]*>/gi;
         end.lastIndex = closed + 1;
         const ended = end.exec(body);
         if (ended === null) {
