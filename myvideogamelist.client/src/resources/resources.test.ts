@@ -73,11 +73,32 @@ describe('/sitemap.xml', () => {
         const xml = await response.text();
 
         expect(response.headers.get('Content-Type')).toBe('application/xml; charset=utf-8');
-        expect(response.headers.get('Cache-Control')).toBe(CACHE_SITEMAP);
         for (const name of ['pages.xml', 'games-1.xml', 'games-2.xml', 'profiles-1.xml']) {
             expect(xml).toContain(`<loc>https://myvideogamelist.net/sitemaps/${name}</loc>`);
         }
         expect(xml).not.toContain('internal.example');
+    });
+
+    it('names no profile file once the last listed profile has gone', async () => {
+        asProduction();
+        stubApi({ '/api/sitemap': { games: 1, profiles: 0, pageSize: 10_000 } });
+
+        const xml = await (await index()).text();
+
+        expect(xml).toContain('<loc>https://myvideogamelist.net/sitemaps/games-1.xml</loc>');
+        expect(xml).not.toContain('profiles-');
+    });
+
+    it('is held no longer than the profile files it names, which can stop existing', async () => {
+        // The last profile made private takes profiles-1.xml off the edge at once, and an index held for
+        // the game files' hour went on naming it, a 404 by then, for most of that hour.
+        asProduction();
+        stubApi({ '/api/sitemap': { games: 1, profiles: 1, pageSize: 10_000 } });
+
+        const response = await index();
+
+        expect(response.headers.get('Cache-Control')).toBe(CACHE_PROFILE);
+        expect(response.headers.get('Cache-Control')).not.toBe(CACHE_SITEMAP);
     });
 
     it('is an uncached error when the API does not answer, not a sitemap with nothing in it', async () => {

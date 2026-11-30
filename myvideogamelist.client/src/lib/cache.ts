@@ -129,12 +129,13 @@ export const CACHE_NOT_FOUND = sharedCache(60, 300);
 export const CACHE_ROBOTS = sharedCache(3600, 86_400);
 
 /**
- * The sitemap index, the static pages and the game files. A game page's own window, because a
- * crawler learning of a new game an hour late loses nothing.
+ * The static pages and the game files. A game page's own window, because a crawler learning of a new
+ * game an hour late loses nothing.
  *
  * **The profile files do not use this.** They use `CACHE_PROFILE`, so that a sitemap never goes on
  * naming a profile for longer than the profile's own page could have been served — a profile
  * switched back to private is a withdrawal of consent, and the API invalidates the files beside the
- * page for that reason (ADR 0058).
+ * page for that reason (ADR 0058). **Nor does the index**, which names the profile files and so uses
+ * their window too: under this one it named the last of them for most of an hour after it was gone.
  */
 export const CACHE_SITEMAP = sharedCache(3600, 86_400);
