@@ -4,7 +4,7 @@ import { loader as robotsLoader } from '@/resources/robotsTxt';
 import { loader as indexLoader } from '@/resources/sitemapIndex';
 import { loader as fileLoader } from '@/resources/sitemapFile';
 import { loader as versionLoader } from '@/resources/version';
-import { CACHE_NOT_FOUND, CACHE_PROFILE, CACHE_SITEMAP, PRIVATE_NO_STORE } from '@/lib/cache';
+import { CACHE_NOT_FOUND, CACHE_PROFILE, CACHE_SITEMAP, CACHE_SITEMAP_INDEX, PRIVATE_NO_STORE } from '@/lib/cache';
 import type { Route as IndexRoute } from './+types/sitemapIndex';
 import type { Route as FileRoute } from './+types/sitemapFile';
 
@@ -89,16 +89,19 @@ describe('/sitemap.xml', () => {
         expect(xml).not.toContain('profiles-');
     });
 
-    it('is held no longer than the profile files it names, which can stop existing', async () => {
+    it('is held five minutes and never served stale, since a profile file it names can stop existing', async () => {
         // The last profile made private takes profiles-1.xml off the edge at once, and an index held for
-        // the game files' hour went on naming it, a 404 by then, for most of that hour.
+        // the game files' hour went on naming it, a 404 by then, for most of that hour. Servable stale,
+        // the first request after the five minutes could still have been answered with that old copy.
         asProduction();
         stubApi({ '/api/sitemap': { games: 1, profiles: 1, pageSize: 10_000 } });
 
-        const response = await index();
+        const policy = (await index()).headers.get('Cache-Control') ?? '';
 
-        expect(response.headers.get('Cache-Control')).toBe(CACHE_PROFILE);
-        expect(response.headers.get('Cache-Control')).not.toBe(CACHE_SITEMAP);
+        expect(policy).toBe(CACHE_SITEMAP_INDEX);
+        expect(policy).toContain('s-maxage=300');
+        expect(policy).not.toContain('stale-while-revalidate');
+        expect(policy).toContain('stale-if-error=0');
     });
 
     it('is an uncached error when the API does not answer, not a sitemap with nothing in it', async () => {

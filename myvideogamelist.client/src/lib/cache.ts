@@ -135,7 +135,20 @@ export const CACHE_ROBOTS = sharedCache(3600, 86_400);
  * **The profile files do not use this.** They use `CACHE_PROFILE`, so that a sitemap never goes on
  * naming a profile for longer than the profile's own page could have been served — a profile
  * switched back to private is a withdrawal of consent, and the API invalidates the files beside the
- * page for that reason (ADR 0058). **Nor does the index**, which names the profile files and so uses
- * their window too: under this one it named the last of them for most of an hour after it was gone.
+ * page for that reason (ADR 0058). **Nor does the index**, `CACHE_SITEMAP_INDEX`: under this one it
+ * named the last of the profile files for most of an hour after it was gone.
  */
 export const CACHE_SITEMAP = sharedCache(3600, 86_400);
+
+/**
+ * The sitemap index: five minutes at the edge, and never a moment past them. It names nobody, but it
+ * names the profile files, and the last of them stops existing when the last listed profile leaves —
+ * made private, which takes the files off the edge at once (ADR 0058), or emptied, which takes nothing
+ * off. So it is kept for the profile files' five minutes and, unlike them, is not servable stale:
+ * with `stale-while-revalidate` the first request after the five minutes could still be answered with
+ * the old copy, up to an hour later, naming a file that was a 404 by then. `stale-if-error=0` for the
+ * same reason, as `CACHE_PROFILE` has it: without it CloudFront answers an origin's 5xx with the
+ * expired copy. No invalidation path is spent on it (ADR 0081). What it costs is that a request for
+ * the index after the five minutes waits for the origin, which at a crawler's pace is nothing.
+ */
+export const CACHE_SITEMAP_INDEX = 'public, max-age=0, s-maxage=300, stale-if-error=0';

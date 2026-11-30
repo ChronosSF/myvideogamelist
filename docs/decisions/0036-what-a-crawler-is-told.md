@@ -135,13 +135,15 @@ add up, as the home page's already do (0013). The index, the static file and the
 held for an hour. **The profile files use `CACHE_PROFILE`**, so a sitemap cannot go on naming a
 profile for longer than the profile's own page could have been served.
 
-> **Later note.** The index uses `CACHE_PROFILE` too, since 2026-11-30. It names the profile files,
-> and when the last listed profile was made private on dev, `profiles-1.xml` left the edge at once
+> **Later note.** Since 2026-11-30 the index has a policy of its own, `CACHE_SITEMAP_INDEX`: five
+> minutes, the profile files' window, and never served stale. It names the profile files, and when the
+> last listed profile was made private on dev, `profiles-1.xml` left the edge at once
 > ([0058](0058-a-withdrawal-leaves-the-edge-when-it-is-made.md)) while the index, held for an hour,
 > went on naming it as a 404. The API and the SSR server were right throughout: the logs show the
-> index was not asked of them again after the withdrawal. Held for the files' window, the index names
-> a file no longer than the file could be served, whichever way it goes, withdrawn or emptied, and
-> no withdrawal spends a path on it.
+> index was not asked of them again after the withdrawal. Now it names a gone file for five minutes at
+> most, whichever way the file goes, withdrawn or emptied, and no withdrawal spends a path on it.
+> Not `CACHE_PROFILE` itself, whose `stale-while-revalidate` would let the first request after the
+> five minutes be answered with the old index, up to an hour later.
 
 ### 6. The canonical URL is built from the data, never from the request
 
