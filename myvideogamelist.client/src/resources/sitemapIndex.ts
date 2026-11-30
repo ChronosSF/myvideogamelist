@@ -1,4 +1,4 @@
-import { CACHE_SITEMAP } from '@/lib/cache';
+import { CACHE_SITEMAP_INDEX } from '@/lib/cache';
 import {
     type SitemapSummary,
     sitemapFeed,
@@ -21,6 +21,13 @@ import type { Route } from './+types/sitemapIndex';
  * Served here rather than by the API because a sitemap belongs at the site's root and the API
  * serves `/api/*` and nothing else (ADR 0003). The API supplies the counts; see
  * `SitemapController`.
+ *
+ * **Held at the edge for five minutes and never served stale**, though it names nobody
+ * (`CACHE_SITEMAP_INDEX`). It names the profile files, and the last of them stops existing when the
+ * last listed profile leaves: made private, which takes the file off the edge at once (ADR 0058), or
+ * emptied, which does not. Held for an hour, the index went on naming that file as a 404 for most of
+ * one. Now it names a gone file for five minutes at most, however the file went, and no withdrawal
+ * spends an invalidation path on an index that names nobody (ADR 0081).
  */
 export async function loader({ request, context }: Route.LoaderArgs) {
     const summary = await sitemapFeed<SitemapSummary>(context, '/api/sitemap');
@@ -29,5 +36,5 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     const origin = sitemapOrigin(request);
     const files = sitemapFileNames(summary).map(name => `${origin}/sitemaps/${name}`);
 
-    return sitemapXml(sitemapIndex(files), CACHE_SITEMAP);
+    return sitemapXml(sitemapIndex(files), CACHE_SITEMAP_INDEX);
 }
