@@ -140,6 +140,10 @@ The app's document set, from `entry.server.tsx` and 0033 §5: `nosniff`,
     SES documents first, a CNAME to its tracking host, every tracked link fails for anybody who has
     seen this page, so #100 has to use the HTTPS setup, with `HttpsPolicy: REQUIRE`.
 
+  > **Later note.** The app's documents send it since
+  > [0112](0112-the-documents-carry-the-apis-hsts-added-at-the-edge-and-nothing-else-with-it.md): the same
+  > policy, from the same constants as this page's and the API's, added at the edge.
+
 ### 7. The Search Console record belongs to the zone, not the stack
 
 Verification is a TXT record at the apex, added by hand. Google re-checks it now and then and asks
