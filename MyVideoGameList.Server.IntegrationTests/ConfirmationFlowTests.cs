@@ -51,11 +51,49 @@ public class ConfirmationFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         var refused = await browser.SignUpAsync(email, userName, JudgingTurnstile.Bot);
 
-        await refused.ExpectAsync(HttpStatusCode.BadRequest);
-        Assert.Contains("person", (await refused.ReadAsync<AuthMessageDto>(HttpStatusCode.BadRequest)).Message);
+        // Beside the token, in the shape of every other refusal, so a report of it names its trace (#273).
+        var problem = await refused.ReadAsync<ValidationProblemDetails>(HttpStatusCode.BadRequest);
+        Assert.Contains("person", Assert.Single(problem.Errors["TurnstileToken"]));
+        Assert.True(problem.Extensions.ContainsKey("traceId"));
         Assert.Empty(api.Mail.SentTo(email));
         // The name is still free: a person's sign-up with it goes through.
         await (await browser.SignUpAsync(email, userName)).ExpectAsync(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Register_APasswordTheRulesRefuse_IsAValidationProblemWithEveryReasonAndMakesNoAccount()
+    {
+        // Identity's refusal, written by hand until #273 and so the one with no traceId. Every one of its
+        // sentences is kept, beside the field: "short" is too short and has no digit.
+        using var browser = api.CreateBrowser();
+        var (email, userName) = NewAccount("weak");
+
+        var refused = await browser.PostAsJsonAsync(
+            "/api/auth/register", new RegisterDto(email, "short", userName, JudgingTurnstile.Person));
+
+        var problem = await refused.ReadAsync<ValidationProblemDetails>(HttpStatusCode.BadRequest);
+        Assert.Equal(2, problem.Errors["Password"].Length);
+        Assert.Contains(problem.Errors["Password"], sentence => sentence.Contains("at least 8 characters"));
+        Assert.Contains(problem.Errors["Password"], sentence => sentence.Contains("digit"));
+        Assert.True(problem.Extensions.ContainsKey("traceId"));
+        Assert.Empty(api.Mail.SentTo(email));
+        await (await browser.SignUpAsync(email, userName)).ExpectAsync(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Register_ANameAndAnAddressAlreadyTaken_IsAValidationProblemBesideEachField()
+    {
+        using var browser = api.CreateBrowser();
+        var (email, userName) = NewAccount("twice");
+        await (await browser.SignUpAsync(email, userName)).ExpectAsync(HttpStatusCode.OK);
+
+        var refused = await browser.SignUpAsync(email, userName);
+
+        var problem = await refused.ReadAsync<ValidationProblemDetails>(HttpStatusCode.BadRequest);
+        Assert.Contains(userName, Assert.Single(problem.Errors["UserName"]));
+        Assert.Contains(email, Assert.Single(problem.Errors["Email"]));
+        Assert.True(problem.Extensions.ContainsKey("traceId"));
+        Assert.Single(api.Mail.SentTo(email));
     }
 
     [Fact]

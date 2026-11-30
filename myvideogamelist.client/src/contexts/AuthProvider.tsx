@@ -9,7 +9,7 @@ import {
     type UserProfile,
 } from '@/types/auth';
 import type { Look } from '@/types/look';
-import { apiFetch, bodyOf, messageIn, problemMessage } from '@/lib/api';
+import { apiFetch, bodyOf, everyMessageIn, messageIn, problemMessage } from '@/lib/api';
 import { forgetLook } from '@/lib/look';
 import { AuthContext } from './AuthContext';
 
@@ -124,9 +124,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password, userName, turnstileToken }),
         });
-        // Cloudflare not answering the API's question about the token is a 502 whose detail says so (ADR
-        // 0092), read like any other refusal. A 502 with no such body is the edge's, with the API away.
-        if (!res.ok) throw new Error(await problemMessage(res, 'Registration failed'));
+        // A refusal is a validation problem, every sentence of which is shown: Identity's, beside the name,
+        // the address or the password, and Cloudflare's, beside the token. Cloudflare not answering the
+        // API's question about the token is a 502 whose detail says so (ADR 0092). A 502 with no such body
+        // is the edge's, with the API away.
+        if (!res.ok) throw new Error(everyMessageIn(await bodyOf(res), 'Registration failed'));
 
         return await res.json() as RegisterResult;
     };
@@ -170,9 +172,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             body: JSON.stringify({ userId, token, password }),
         });
         if (!res.ok) {
-            // A refused link says so in `invalidLink`; a refused password carries Identity's sentences.
+            // A refused link says so in `invalidLink`; a refused password carries every one of Identity's
+            // sentences, as a sign-up's does.
             const body = await bodyOf(res);
-            const message = messageIn(body, 'Could not set your new password. Please try again.');
+            const message = everyMessageIn(body, 'Could not set your new password. Please try again.');
             throw res.status === 400 && flagIn(body, 'invalidLink') ? new InvalidResetLinkError(message) : new Error(message);
         }
 

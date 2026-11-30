@@ -93,13 +93,12 @@ export async function bodyOf(response: Response): Promise<unknown> {
 /**
  * The message a failed write should show the user, from the body it answered with.
  *
- * ASP.NET returns three shapes and they are not interchangeable. `ValidationProblemDetails` puts
+ * ASP.NET returns two shapes and they are not interchangeable. `ValidationProblemDetails` puts
  * the useful sentence inside `errors`, keyed by field — that is what the username endpoint returns
  * for "taken", "reserved" and "too soon", and reading only `message` would show a generic failure
- * in place of the one thing the user needs to know. `{ errors: [...] }` is Identity's own shape,
- * used by registration. `{ message }` is what this API's own auth failures carry, and `detail` or
- * `title` alone is a plain `ProblemDetails` — a rate-limited login, or anything the framework
- * answers before a controller runs.
+ * in place of the one thing the user needs to know. `detail` or `title` alone is a plain
+ * `ProblemDetails` — a rate-limited login, or anything the framework answers before a controller
+ * runs. Beside them, `{ message }` is what this API's own sign-in failures carry.
  */
 export function messageIn(body: unknown, fallback: string): string {
     if (typeof body !== 'object' || body === null) return fallback;
@@ -111,14 +110,8 @@ export function messageIn(body: unknown, fallback: string): string {
         title?: unknown;
     };
 
-    if (Array.isArray(errors)) return errors.join(' ') || fallback;
-
-    if (typeof errors === 'object' && errors !== null) {
-        const first = Object.values(errors as Record<string, unknown>)
-            .flatMap(value => (Array.isArray(value) ? (value as string[]) : []))
-            .find(text => typeof text === 'string' && text.length > 0);
-        if (first) return first;
-    }
+    const first = sentencesIn(errors)[0];
+    if (first) return first;
 
     // `message` is what this API's own auth failures carry. `detail` and `title` are
     // ProblemDetails, which is what the framework produces - a rate-limited login being the
@@ -128,6 +121,26 @@ export function messageIn(body: unknown, fallback: string): string {
     }
 
     return fallback;
+}
+
+/**
+ * Every sentence a refusal gives, where `messageIn` takes the first: for the two forms Identity judges, a
+ * sign-up and a new password. It can refuse a password on several counts at once — too short, and no
+ * digit — and somebody shown only the first would fix it and be refused again for the second. The
+ * sentences of every field, in the order the API gave them; anything else is read as `messageIn` reads it.
+ */
+export function everyMessageIn(body: unknown, fallback: string): string {
+    const errors = typeof body === 'object' && body !== null ? (body as { errors?: unknown }).errors : undefined;
+    return sentencesIn(errors).join(' ') || messageIn(body, fallback);
+}
+
+/** The sentences of a `ValidationProblemDetails`' `errors`, every field's in turn, or none. */
+function sentencesIn(errors: unknown): string[] {
+    if (typeof errors !== 'object' || errors === null || Array.isArray(errors)) return [];
+
+    return Object.values(errors as Record<string, unknown>)
+        .flatMap(value => (Array.isArray(value) ? (value as unknown[]) : []))
+        .filter((text): text is string => typeof text === 'string' && text.length > 0);
 }
 
 /**
