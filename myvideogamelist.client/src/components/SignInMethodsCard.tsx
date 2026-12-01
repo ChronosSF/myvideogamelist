@@ -122,7 +122,9 @@ export function SignInMethodsCard({ user }: { user: UserProfile }) {
                             </>
                         ) : (
                             <p className="user-card-hint">
-                                Not linked. Sign in with {provider.name} once, with this account&rsquo;s address, to link it.
+                                {methods.hasPassword
+                                    ? <>Not linked. Sign in with {provider.name} once, with this account&rsquo;s address, to link it.</>
+                                    : <>Not linked. To link it, set a password first, then sign in with {provider.name} once, with this account&rsquo;s address.</>}
                             </p>
                         )}
                     </li>

@@ -92,7 +92,8 @@ export default function PrivacyPage() {
                     <h2 className={H2}>What we keep</h2>
                     <p className={P}>
                         <strong className={LEAD}>Your account.</strong> Your email address and your username, which
-                        every account needs, and a password, unless you sign in with Google and have not set one.
+                        every account needs, and a password, unless you sign in with Google or Facebook and have not
+                        set one.
                         Anything you add to your profile: a display name, a
                         link to a picture and a bio. Your password is stored scrambled, so that nobody can read it,
                         us included. We also note when you joined, the last day you visited, wrong passwords tried
@@ -100,12 +101,14 @@ export default function PrivacyPage() {
                         people join and visit, never to look at one person.
                     </p>
                     <p className={P}>
-                        <strong className={LEAD}>Signing in with Google.</strong> If you choose to, Google tells us
-                        your email address, whether Google has verified it, and a number that identifies your Google
-                        account. We keep that number, to know you the next time, and nothing else Google sends. We
-                        never receive your Google password, and we don&rsquo;t ask Google for your name, your picture
-                        or anything else in your Google account. To stop, take Google off in your settings, or delete
-                        your account.
+                        <strong className={LEAD}>Signing in with Google or Facebook.</strong> If you choose to, Google
+                        tells us your email address, whether Google has verified it, and a number that identifies your
+                        Google account. Facebook tells us your email address, if it has one for you, and a number that
+                        identifies you to this site alone. We keep that number, to know you the next time, and nothing
+                        else either sends. We never receive your password for either, and we don&rsquo;t ask for your
+                        name, your picture or anything else in your account there, though Facebook shows its own
+                        screen offering your public profile to every site you sign in to. To stop, take the service off
+                        in your settings, or delete your account.
                     </p>
                     <p className={P}>
                         <strong className={LEAD}>Your lists.</strong> Everything you track: your games and lists,
@@ -174,11 +177,11 @@ export default function PrivacyPage() {
                         </li>
                     </ul>
                     <p className={P}>
-                        Signing in with Google adds two more, for a few minutes:{' '}
+                        Signing in with Google or Facebook adds two more, for a few minutes:{' '}
                         <code className={NAME}>.AspNetCore.Correlation.…</code> makes sure that the answer coming back
-                        from Google is for the browser that asked, and <code className={NAME}>Identity.External</code>{' '}
-                        holds Google&rsquo;s answer for up to fifteen minutes, while you choose a username or type
-                        your password. Both go as soon as you are signed in.
+                        is for the browser that asked, and <code className={NAME}>Identity.External</code>{' '}
+                        holds that answer for up to fifteen minutes, while you choose a username or type your
+                        password. Both go as soon as you are signed in.
                     </p>
                     <p className={P}>
                         Your browser also keeps <code className={NAME}>mvgl-look</code>, your account&rsquo;s colours
@@ -211,7 +214,12 @@ export default function PrivacyPage() {
                         <li>
                             <strong className={LEAD}>Google</strong> runs our support mailbox, so emails you send us are
                             kept there. If you sign in with Google, your browser goes to Google to do it, and Google
-                            tells us what <em>Signing in with Google</em> above describes.
+                            tells us what <em>Signing in with Google or Facebook</em> above describes.
+                        </li>
+                        <li>
+                            <strong className={LEAD}>Meta</strong>, if you sign in with Facebook: your browser goes to
+                            Facebook to do it, and Facebook tells us what <em>Signing in with Google or Facebook</em>{' '}
+                            above describes.
                         </li>
                         <li>
                             <strong className={LEAD}>Gravatar, GitHub, Steam and Imgur</strong> host the pictures
@@ -291,8 +299,9 @@ export default function PrivacyPage() {
                     <p id="deleting-your-account" className={P}>
                         <strong className={LEAD}>To delete your account</strong>, sign in, open your settings and press{' '}
                         <strong className={LEAD}>Delete account</strong> under Your data. If your account has no
-                        password, because you sign in with Google, the dialog first emails you a link to set one.
-                        Everything goes at once, the link to your Google account included, and from our backups seven
+                        password, because you sign in with Google or Facebook, the dialog first emails you a link to set
+                        one. Everything goes at once, the link to your Google or Facebook account included, and from our
+                        backups seven
                         days later. If you cannot sign in, write to {CONTACT} from the account&rsquo;s address and we
                         will delete it for you.
                     </p>

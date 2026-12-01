@@ -158,6 +158,11 @@
     --color-google-fill: #131314;
     --color-google-stroke: #8e918f;
     --color-google-text: #e3e3e3;
+
+    /* Facebook's blue, as Meta's Facebook Login guidelines list it, and the white that goes with it: its "f" is
+       its own file, white with the letter cut out, Meta's mark for a Facebook-blue ground. */
+    --color-facebook-fill: #1877f2;
+    --color-facebook-text: #ffffff;
 }
 
 /*

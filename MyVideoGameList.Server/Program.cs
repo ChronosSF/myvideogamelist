@@ -219,7 +219,7 @@ builder.Services.AddDataProtectionKeys(builder.Configuration, builder.Environmen
 // admin endpoint sits behind. See Security/AdminPolicy.cs and the release calendar spec, §7.
 builder.Services.AddAdminPolicy(builder.Configuration);
 
-// Signing in with Google, for each provider whose keys are configured: none in a deployment with no keys, which
+// Signing in with Google and with Facebook, for each provider whose keys are configured: none in a deployment with no keys, which
 // starts and offers none. The callback is under /api/, the redirect address is built from Email:SiteUrl, and what
 // each provider's answer proves of its address decides what it may link. See Security/SignInProviders.cs,
 // Services/ExternalSignIn.cs and docs/decisions/0113-*.

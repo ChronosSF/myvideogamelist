@@ -121,11 +121,11 @@ public class ExternalSignInFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Providers_ListGoogle_WhoseKeysAreSet()
+    public async Task Providers_ListEachWhoseKeysAreSet()
     {
         using var browser = api.CreateBrowser();
         var providers = await browser.GetJsonAsync<List<SignInProviderDto>>("/api/auth/providers");
-        Assert.Equal([new SignInProviderDto("google", "Google")], providers);
+        Assert.Equal([new SignInProviderDto("google", "Google"), new SignInProviderDto("facebook", "Facebook")], providers);
     }
 
     [Fact]
@@ -404,7 +404,7 @@ public class ExternalSignInFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task AProviderNotOffered_EndsOnThePageThatSaysSo()
     {
         using var browser = api.CreateBrowser();
-        var start = await browser.GetAsync("/api/auth/external/facebook");
+        var start = await browser.GetAsync("/api/auth/external/apple");
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
         Assert.Equal("/continue-sign-in#error=not-offered", start.Headers.Location!.OriginalString);
     }
@@ -489,7 +489,7 @@ public class ExternalSignInFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         var before = await browser.GetJsonAsync<SignInMethodsDto>("/api/user/sign-in");
         Assert.False(before.HasPassword);
-        Assert.Equal([new LinkedProviderDto("google", "Google", true)], before.Providers);
+        Assert.Equal([new LinkedProviderDto("google", "Google", true), new LinkedProviderDto("facebook", "Facebook", false)], before.Providers);
         await (await browser.SendAsync(HttpMethod.Delete, "/api/user/sign-in/google")).ExpectAsync(HttpStatusCode.Conflict);
 
         // Setting a password takes Google off (a reset proves the inbox, and ends every other way in), and
@@ -502,7 +502,7 @@ public class ExternalSignInFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         var methods = await (await browser.SendAsync(HttpMethod.Delete, "/api/user/sign-in/google"))
             .ReadAsync<SignInMethodsDto>(HttpStatusCode.OK);
         Assert.True(methods.HasPassword);
-        Assert.Equal([new LinkedProviderDto("google", "Google", false)], methods.Providers);
+        Assert.Equal([new LinkedProviderDto("google", "Google", false), new LinkedProviderDto("facebook", "Facebook", false)], methods.Providers);
         Assert.Equal(made.Profile.Id, (await SignedInAsAsync(browser))?.Id);
         Assert.Equal((true, true, ""), await AccountAsync(made.Profile.Id));
     }

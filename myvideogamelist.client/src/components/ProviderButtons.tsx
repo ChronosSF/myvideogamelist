@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import facebookMark from '@/assets/sign-in/facebook.svg?no-inline';
 import googleMark from '@/assets/sign-in/google.svg?no-inline';
 import { useSignInProviders } from '@/hooks/useSignInProviders';
 import { providerStart } from '@/lib/signIn';
@@ -9,7 +10,7 @@ import './ProviderButtons.css';
  * which their guidelines forbid (ADR 0113 §8). Not inlined, so that the document's image policy sees it as
  * this origin's, which it admits.
  */
-const MARKS: Readonly<Record<string, string>> = { google: googleMark };
+const MARKS: Readonly<Record<string, string>> = { google: googleMark, facebook: facebookMark };
 
 /**
  * Where the reader is, read as the buttons draw: a dialog is drawn only in the browser, over whatever page is

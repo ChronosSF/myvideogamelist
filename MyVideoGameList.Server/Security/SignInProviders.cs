@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Facebook;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Identity;
@@ -63,7 +64,7 @@ public static class SignInClaims
 }
 
 /// <summary>
-/// The providers' registration: the keys, the callback under <c>/api/</c>, the redirect address built from
+/// The providers' registration, Google's and Facebook's: the keys, the callback under <c>/api/</c>, the redirect address built from
 /// configuration, what each answer proves, and where a failure sends the reader. See ADR 0113.
 /// </summary>
 public static class SignInProviderRegistration
@@ -91,6 +92,8 @@ public static class SignInProviderRegistration
     internal static readonly TimeSpan BackchannelTimeout = TimeSpan.FromSeconds(10);
 
     public static readonly SignInProvider Google = new("google", GoogleDefaults.AuthenticationScheme, GoogleDefaults.DisplayName);
+
+    public static readonly SignInProvider Facebook = new("facebook", FacebookDefaults.AuthenticationScheme, FacebookDefaults.DisplayName);
 
     /// <summary>Google's OpenID Connect userinfo endpoint, as its discovery document names it.</summary>
     internal const string GoogleUserInformationEndpoint = "https://openidconnect.googleapis.com/v1/userinfo";
@@ -134,6 +137,33 @@ public static class SignInProviderRegistration
                     };
                 });
             on.Add(Google);
+        }
+
+        if (Pair(section, "Facebook", "AppId", "AppSecret") is var (appId, appSecret))
+        {
+            var endpoints = StandInEndpoints(section.GetSection("Facebook"), environment);
+            authentication.AddOAuth<FacebookOptions, FacebookSignInHandler>(
+                Facebook.Scheme, Facebook.DisplayName, options =>
+                {
+                    options.AppId = appId;
+                    options.AppSecret = appSecret;
+                    endpoints?.ApplyTo(options);
+                    ConfigureCommon(options, Facebook);
+
+                    // The address, and nothing about the person. `email` is the only permission asked for;
+                    // `public_profile` Meta grants whatever is asked. The handler's default fields add the
+                    // person's names, which the site has no use for (ADR 0113 §6). The account's id comes back
+                    // whatever is asked.
+                    options.Fields.Clear();
+                    options.Fields.Add("email");
+
+                    options.Events.OnCreatingTicket = context =>
+                    {
+                        FacebookAddress.Describe(context.Identity!);
+                        return Task.CompletedTask;
+                    };
+                });
+            on.Add(Facebook);
         }
 
         services.AddSingleton(new SignInProviders(on));
@@ -283,6 +313,27 @@ internal static class GoogleAddress
 }
 
 /// <summary>
+/// What Facebook's answer proves of its address (ADR 0113 §2): that Meta holds it as the person's primary
+/// address, and no more.
+/// </summary>
+/// <remarks>
+/// Meta's Graph API reference says the <c>email</c> field "will not be returned if no valid email address is
+/// available", and promises nothing about its having been confirmed; the field that said so, <c>verified</c>, is
+/// deprecated. So an address Facebook gives is <see cref="SignInClaims.Vouched"/>, which makes a new account or
+/// asks an existing one's password, and never <see cref="SignInClaims.Authoritative"/>: Facebook is nobody's mail
+/// provider. What stops an address that is not its holder's from keeping an account is the reset, which takes
+/// every provider off (§5).
+/// </remarks>
+internal static class FacebookAddress
+{
+    public static void Describe(ClaimsIdentity identity)
+    {
+        if (!string.IsNullOrWhiteSpace(identity.FindFirst(ClaimTypes.Email)?.Value))
+            identity.AddClaim(new Claim(SignInClaims.Vouched, SignInClaims.Yes));
+    }
+}
+
+/// <summary>
 /// The redirect address a provider is given and sent back to, built from the site's configured origin rather
 /// than from the request.
 /// </summary>
@@ -312,6 +363,19 @@ internal static class SignInRedirect
 internal sealed class GoogleSignInHandler(
     IOptionsMonitor<GoogleOptions> options, ILoggerFactory logger, UrlEncoder encoder, EmailLinks site)
     : GoogleHandler(options, logger, encoder)
+{
+    protected override string BuildChallengeUrl(AuthenticationProperties properties, string redirectUri) =>
+        base.BuildChallengeUrl(properties, SignInRedirect.For(site, Options.CallbackPath));
+
+    protected override Task<OAuthTokenResponse> ExchangeCodeAsync(OAuthCodeExchangeContext context) =>
+        base.ExchangeCodeAsync(new OAuthCodeExchangeContext(
+            context.Properties, context.Code, SignInRedirect.For(site, Options.CallbackPath)));
+}
+
+/// <summary>Facebook's handler, sending Meta the site's own redirect address (<see cref="SignInRedirect"/>).</summary>
+internal sealed class FacebookSignInHandler(
+    IOptionsMonitor<FacebookOptions> options, ILoggerFactory logger, UrlEncoder encoder, EmailLinks site)
+    : FacebookHandler(options, logger, encoder)
 {
     protected override string BuildChallengeUrl(AuthenticationProperties properties, string redirectUri) =>
         base.BuildChallengeUrl(properties, SignInRedirect.For(site, Options.CallbackPath));

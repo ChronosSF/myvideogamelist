@@ -40,6 +40,12 @@
     color: var(--color-google-text);
 }
 
+.provider-button[data-provider='facebook'] {
+    background: var(--color-facebook-fill);
+    border: 1px solid var(--color-facebook-fill);
+    color: var(--color-facebook-text);
+}
+
 /* The provider's mark, unchanged, at the size Google's own samples draw it. */
 .provider-mark {
     display: block;

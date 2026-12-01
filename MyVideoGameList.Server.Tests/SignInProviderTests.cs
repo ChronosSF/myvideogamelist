@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Facebook;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -109,6 +110,22 @@ public class SignInProviderTests
         Assert.Equal(authoritative, SignInClaims.Says(principal, SignInClaims.Authoritative));
     }
 
+    [Theory]
+    [InlineData("someone@example.com", true)]
+    [InlineData("someone@gmail.com", true)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Describe_FacebooksAddressIsVouchedForWhenGiven_AndNeverAuthoritative(string? email, bool vouched)
+    {
+        var identity = new ClaimsIdentity();
+        if (email is not null) identity.AddClaim(new Claim(ClaimTypes.Email, email));
+        FacebookAddress.Describe(identity);
+
+        var principal = new ClaimsPrincipal(identity);
+        Assert.Equal(vouched, SignInClaims.Says(principal, SignInClaims.Vouched));
+        Assert.False(SignInClaims.Says(principal, SignInClaims.Authoritative));
+    }
+
     // ── Where the reader may land ─────────────────────────────────────────────
 
     [Theory]
@@ -209,9 +226,27 @@ public class SignInProviderTests
         Assert.False(google.SaveTokens);
     }
 
+    [Fact]
+    public void FacebooksPair_OffersFacebook_AskingForTheAddressAlone()
+    {
+        using var services = Register(settings: [
+            ("Authentication:Google:ClientId", "id"), ("Authentication:Google:ClientSecret", "secret"),
+            ("Authentication:Facebook:AppId", "app"), ("Authentication:Facebook:AppSecret", "app-secret")]);
+
+        Assert.Equal(new[] { SignInProviderRegistration.Google, SignInProviderRegistration.Facebook }, services.GetRequiredService<SignInProviders>().On);
+        var facebook = services.GetRequiredService<IOptionsMonitor<FacebookOptions>>().Get(FacebookDefaults.AuthenticationScheme);
+        Assert.Equal("/api/auth/signin-facebook", facebook.CallbackPath);
+        Assert.Equal(new[] { "email" }, facebook.Scope);
+        Assert.Equal(new[] { "email" }, facebook.Fields);
+        Assert.True(facebook.SendAppSecretProof);
+        Assert.False(facebook.SaveTokens);
+    }
+
     [Theory]
     [InlineData("Authentication:Google:ClientId")]
     [InlineData("Authentication:Google:ClientSecret")]
+    [InlineData("Authentication:Facebook:AppId")]
+    [InlineData("Authentication:Facebook:AppSecret")]
     public void HalfAPair_DoesNotStart(string key)
     {
         var failure = Assert.Throws<InvalidOperationException>(() => Register(settings: [(key, "set")]));

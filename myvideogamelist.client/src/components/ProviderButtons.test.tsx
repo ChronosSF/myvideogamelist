@@ -16,10 +16,12 @@ afterEach(() => {
 
 describe('ProviderButtons', () => {
     it('draws a button for each provider the API offers, which begins the sign-in and comes back here', async () => {
-        const fetchMock = answer([{ id: 'google', name: 'Google' }]);
+        const fetchMock = answer([{ id: 'google', name: 'Google' }, { id: 'facebook', name: 'Facebook' }]);
         render(<ProviderButtons remember />);
 
-        const google = await screen.findByRole('link', { name: 'Continue with Google' });
+        const facebook = await screen.findByRole('link', { name: 'Continue with Facebook' });
+        expect(facebook).toHaveAttribute('href', '/api/auth/external/facebook?returnUrl=%2Fgames%2F12%3Ftab%3Dx&remember=true');
+        const google = screen.getByRole('link', { name: 'Continue with Google' });
         expect(google).toHaveAttribute('href', '/api/auth/external/google?returnUrl=%2Fgames%2F12%3Ftab%3Dx&remember=true');
         // The mark is the provider's own file, drawn as an image that says nothing of its own.
         expect(google.querySelector('img')).toHaveAttribute('alt', '');

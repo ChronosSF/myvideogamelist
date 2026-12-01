@@ -51,7 +51,8 @@ public sealed record Site(string Env)
 
     /// <summary>
     /// The Parameter Store path the sign-in providers' keys live under, as SecureString parameters set by hand
-    /// (ADR 0113): <c>google/client-id</c> and <c>google/client-secret</c> beneath it. The API reads it as it
+    /// (ADR 0113): <c>google/client-id</c>, <c>google/client-secret</c>, <c>facebook/app-id</c> and
+    /// <c>facebook/app-secret</c> beneath it. The API reads it as it
     /// starts, and a path with nothing under it offers no provider, so nothing has to exist before a deploy.
     /// </summary>
     public string SignInParameterPath => $"/mvgl/{Env}/sign-in";
