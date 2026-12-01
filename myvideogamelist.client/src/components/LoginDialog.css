@@ -228,6 +228,14 @@ html:has(.dialog-modal[open]) {
     cursor: not-allowed;
 }
 
+/* Beside Cancel in a row of actions, the size of the buttons it sits with, rather than a form's full width. */
+.dialog-actions .dialog-btn-primary {
+    width: auto;
+    margin-bottom: 0;
+    padding: 0.5625rem 1rem;
+    font-size: 0.875rem;
+}
+
 .dialog-footer {
     text-align: center;
     font-size: 0.875rem;

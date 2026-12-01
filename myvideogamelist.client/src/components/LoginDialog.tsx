@@ -3,6 +3,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { UnconfirmedEmailError } from '@/types/auth';
 import { useDismissOnOutsidePress } from '@/lib/useDismissOnOutsidePress';
 import { DialogClose } from './DialogClose';
+import { ProviderButtons } from './ProviderButtons';
 import { ResendConfirmation } from './ResendConfirmation';
 import './LoginDialog.css';
 
@@ -50,6 +51,10 @@ export function LoginDialog({ onClose, onSwitchToRegister, onForgotPassword }: P
                 <DialogClose onClose={onClose} />
 
                 <h2 id="login-title" className="dialog-title">Sign In</h2>
+
+                {/* Each provider this deployment offers, above the form: nothing where none is (ADR 0113). Its
+                    session is remembered as the box below says, when the button is pressed. */}
+                <ProviderButtons remember={rememberMe} />
 
                 <form onSubmit={handleSubmit} noValidate>
                     <div className="dialog-field">

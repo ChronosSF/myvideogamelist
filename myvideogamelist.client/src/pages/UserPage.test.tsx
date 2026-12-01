@@ -70,6 +70,11 @@ vi.mock('@/components/TagsCard', () => ({
     TagsCard: () => <div>tags</div>,
 }));
 
+/** How the account signs in, which reads an endpoint of its own and is tested beside itself (ADR 0113). */
+vi.mock('@/components/SignInMethodsCard', () => ({
+    SignInMethodsCard: () => <div>signing in</div>,
+}));
+
 /** Start over reloads the lists, wishlist, favourites and tags, whose providers this page does not mount. */
 const { startOver } = vi.hoisted(() => ({
     startOver: vi.fn(async () => ({ games: 0, wishlist: 0, favourites: 0, importRowsReselected: 0 })),

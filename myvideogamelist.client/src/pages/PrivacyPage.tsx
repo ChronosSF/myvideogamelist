@@ -6,7 +6,7 @@ import { pageMeta, siteConfig } from '@/lib/seo';
 import type { Route } from './+types/PrivacyPage';
 
 /** When the policy last changed. Change it with the words: it is how a reader tells that they moved. */
-const UPDATED = '15 November 2026';
+const UPDATED = '1 December 2026';
 
 const H2 = 'type-title text-xl text-fg-strong mt-10 mb-3';
 const P = 'text-fg-soft leading-relaxed mb-3';
@@ -15,7 +15,7 @@ const LINK = 'text-link';
 const NAME = 'font-mono text-fg break-words';
 const LEAD = 'text-fg';
 
-/** Where a reader writes about their data. Said five times, so written once. */
+/** Where a reader writes about their data. Said six times, so written once. */
 const CONTACT = <a href={`mailto:${SUPPORT_EMAIL}`} className={LINK}>{SUPPORT_EMAIL}</a>;
 
 export function loader() {
@@ -46,7 +46,8 @@ export function meta({ loaderData }: Route.MetaArgs) {
  * request log's line (ADR 0059, and the SSR server's in ADR 0093), the two cookies (`SignedInFlag`, ADR
  * 0074), the look's copy in the browser (ADR 0082), the image hosts in `IMAGE_SOURCES` (ADR 0056), the
  * trailer loaded on request (`TrailerPlayer`), the two emails and what a bounce does (ADR 0088 to 0091),
- * the sign-up check (ADR 0092), reports and what an admin may withdraw (ADR 0076), the community floors
+ * the sign-up check (ADR 0092), signing in with Google and its two short-lived cookies (ADR 0113), reports
+ * and what an admin may withdraw (ADR 0076), the community floors
  * (ADR 0094), a profile private by default (ADR 0025), and the log groups' and backups' retention in
  * `infra/`.
  *
@@ -90,12 +91,21 @@ export default function PrivacyPage() {
 
                     <h2 className={H2}>What we keep</h2>
                     <p className={P}>
-                        <strong className={LEAD}>Your account.</strong> Your email address and a password, which
-                        every account needs, and your username. Anything you add to your profile: a display name, a
+                        <strong className={LEAD}>Your account.</strong> Your email address and your username, which
+                        every account needs, and a password, unless you sign in with Google and have not set one.
+                        Anything you add to your profile: a display name, a
                         link to a picture and a bio. Your password is stored scrambled, so that nobody can read it,
                         us included. We also note when you joined, the last day you visited, wrong passwords tried
                         in a row, and when you last reset your password. We use the dates only to count how many
                         people join and visit, never to look at one person.
+                    </p>
+                    <p className={P}>
+                        <strong className={LEAD}>Signing in with Google.</strong> If you choose to, Google tells us
+                        your email address, whether Google has verified it, and a number that identifies your Google
+                        account. We keep that number, to know you the next time, and nothing else Google sends. We
+                        never receive your Google password, and we don&rsquo;t ask Google for your name, your picture
+                        or anything else in your Google account. To stop, take Google off in your settings, or delete
+                        your account.
                     </p>
                     <p className={P}>
                         <strong className={LEAD}>Your lists.</strong> Everything you track: your games and lists,
@@ -164,6 +174,13 @@ export default function PrivacyPage() {
                         </li>
                     </ul>
                     <p className={P}>
+                        Signing in with Google adds two more, for a few minutes:{' '}
+                        <code className={NAME}>.AspNetCore.Correlation.…</code> makes sure that the answer coming back
+                        from Google is for the browser that asked, and <code className={NAME}>Identity.External</code>{' '}
+                        holds Google&rsquo;s answer for up to fifteen minutes, while you choose a username or type
+                        your password. Both go as soon as you are signed in.
+                    </p>
+                    <p className={P}>
                         Your browser also keeps <code className={NAME}>mvgl-look</code>, your account&rsquo;s colours
                         and background pattern, so that pages appear in them straight away. It stays after you sign
                         out and is removed when you delete your account.
@@ -193,7 +210,8 @@ export default function PrivacyPage() {
                         </li>
                         <li>
                             <strong className={LEAD}>Google</strong> runs our support mailbox, so emails you send us are
-                            kept there.
+                            kept there. If you sign in with Google, your browser goes to Google to do it, and Google
+                            tells us what <em>Signing in with Google</em> above describes.
                         </li>
                         <li>
                             <strong className={LEAD}>Gravatar, GitHub, Steam and Imgur</strong> host the pictures
@@ -270,6 +288,14 @@ export default function PrivacyPage() {
                             <strong className={LEAD}>Choose</strong> who sees your profile and your reviews.
                         </li>
                     </ul>
+                    <p id="deleting-your-account" className={P}>
+                        <strong className={LEAD}>To delete your account</strong>, sign in, open your settings and press{' '}
+                        <strong className={LEAD}>Delete account</strong> under Your data. If your account has no
+                        password, because you sign in with Google, the dialog first emails you a link to set one.
+                        Everything goes at once, the link to your Google account included, and from our backups seven
+                        days later. If you cannot sign in, write to {CONTACT} from the account&rsquo;s address and we
+                        will delete it for you.
+                    </p>
                     <p className={P}>
                         You can also ask us what we hold about you, object to how we use it, or ask us to stop for a
                         while. Write to {CONTACT}, and we will reply within a month. If you are unhappy with how we

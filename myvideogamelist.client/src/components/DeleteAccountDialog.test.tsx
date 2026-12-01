@@ -5,6 +5,8 @@ import { DeleteAccountDialog } from '@/components/DeleteAccountDialog';
 import { useDataExport } from '@/hooks/useDataExport';
 import { downloadDataExport } from '@/lib/dataExport';
 import { mousePress } from '@/test/press';
+import { AuthContext, type AuthContextValue } from '@/contexts/AuthContext';
+import { userProfile } from '@/test/factories';
 
 vi.mock('@/lib/dataExport', () => ({ downloadDataExport: vi.fn(async () => {}) }));
 
@@ -242,5 +244,31 @@ describe('DeleteAccountDialog export', () => {
         await actor.click(screen.getByRole('button', { name: 'Download your data' }));
 
         expect(await screen.findByRole('alert')).toHaveTextContent(/could not be downloaded/i);
+    });
+});
+
+describe('DeleteAccountDialog for an account with no password', () => {
+    /** An account made through a provider (ADR 0113): it has no password to type. */
+    const requestPasswordReset = vi.fn(async (_address: string) => {});
+    const auth = {
+        user: userProfile({ email: 'alex@test.local', hasPassword: false }),
+        requestPasswordReset,
+    } as unknown as AuthContextValue;
+
+    it('asks for no password, and offers the link that sets one, deleting nothing', async () => {
+        const actor = userEvent.setup();
+        render(<AuthContext.Provider value={auth}><Harness /></AuthContext.Provider>);
+
+        expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+        expect(dialog()).toHaveTextContent('Your account has no password yet');
+
+        await actor.click(screen.getByRole('button', { name: 'Email me the link' }));
+
+        expect(requestPasswordReset).toHaveBeenCalledWith('alex@test.local');
+        expect(await screen.findByRole('status')).toHaveTextContent('The link is on its way to alex@test.local.');
+        expect(onDelete).not.toHaveBeenCalled();
+
+        await actor.click(screen.getByRole('button', { name: 'Close' }));
+        expect(onCancel).toHaveBeenCalled();
     });
 });
