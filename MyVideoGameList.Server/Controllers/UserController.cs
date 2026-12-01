@@ -532,6 +532,7 @@ public class UserController(
 
         // The confirmation. A valid cookie says this browser signed in at some point; the password
         // says the account holder is here now, which is the bar an irreversible act should clear.
+        if (!await userManager.HasPasswordAsync(user)) return NoPasswordToConfirm();
         if (!await PasswordConfirmedAsync(user, dto.Password))
             return Unauthorized(new { message = "Password is incorrect." });
 
@@ -576,11 +577,34 @@ public class UserController(
         var user = await userManager.GetUserAsync(User);
         if (user is null) return Unauthorized();
 
+        if (!await userManager.HasPasswordAsync(user)) return NoPasswordToConfirm();
         if (!await PasswordConfirmedAsync(user, dto.Password))
             return Unauthorized(new { message = "Password is incorrect." });
 
         return Ok(await libraryReset.StartOverAsync(user.Id, cancellationToken));
     }
+
+    /// <summary>
+    /// What an account with no password is told when an irreversible act asks for one: it was made through a
+    /// provider, and has none to type (ADR 0113 §5).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A 409 and a flag, before anything is counted: there is no password to guess. The page offers the reset
+    /// link, which sets a password through the inbox, and the act asks for that password afterwards like any
+    /// other account's.
+    /// </para>
+    /// <para>
+    /// Not the session alone, which would let anybody holding the cookie delete the account; and not a fresh
+    /// sign-in with the provider, which would be a second confirmation to keep in step with this one. The reset
+    /// proves what account recovery proves, and it already exists.
+    /// </para>
+    /// </remarks>
+    private ConflictObjectResult NoPasswordToConfirm() => Conflict(new
+    {
+        message = "Your account has no password yet, because you sign in with another service. Set one first: we can email you a link.",
+        noPassword = true,
+    });
 
     /// <summary>
     /// Whether the password typed to confirm an irreversible act is the account's, counted as a

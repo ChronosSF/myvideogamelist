@@ -86,22 +86,44 @@ public sealed class AccountEmails(
     /// address or username, who may not be its owner. So it says that nothing changes until the link is
     /// used, and the owner can ignore it.
     /// </summary>
+    /// <remarks>
+    /// An account made through a provider has no password until its owner sets one, through this same link
+    /// (ADR 0113 §5), so its email says "set" where another's says "reset".
+    /// </remarks>
     public Task SendPasswordResetAsync(ApplicationUser user, string token, CancellationToken cancellationToken) =>
-        transport.SendAsync(new EmailMessage(
-            Purpose: "password reset",
-            To: user.Email ?? throw new InvalidOperationException("An account with no address cannot be sent a reset."),
-            Subject: "Reset your MyVideoGameList password",
-            Text: $"""
-                Hello {user.UserName},
+        user.PasswordHash is null
+            ? transport.SendAsync(new EmailMessage(
+                Purpose: "password reset",
+                To: user.Email ?? throw new InvalidOperationException("An account with no address cannot be sent a reset."),
+                Subject: "Set a password for MyVideoGameList",
+                Text: $"""
+                    Hello {user.UserName},
 
-                Somebody asked to reset the password of your MyVideoGameList account. If it was you, choose a new password here:
+                    Somebody asked to set a password for your MyVideoGameList account, which has none yet. If it was you, choose one here:
 
-                {links.ResetPassword(user.Id, token)}
+                    {links.ResetPassword(user.Id, token)}
 
-                The link works for {ResetLifetime}, and only once. Setting a new password signs you out everywhere you are signed in.
+                    The link works for {ResetLifetime}, and only once. Setting a password signs you out everywhere you are signed in.
 
-                If you did not ask, you can ignore this email: your password stays as it is.
+                    If you did not ask, you can ignore this email: your account stays as it is.
 
-                MyVideoGameList
-                """), cancellationToken);
+                    MyVideoGameList
+                    """), cancellationToken)
+            : transport.SendAsync(new EmailMessage(
+                Purpose: "password reset",
+                To: user.Email ?? throw new InvalidOperationException("An account with no address cannot be sent a reset."),
+                Subject: "Reset your MyVideoGameList password",
+                Text: $"""
+                    Hello {user.UserName},
+
+                    Somebody asked to reset the password of your MyVideoGameList account. If it was you, choose a new password here:
+
+                    {links.ResetPassword(user.Id, token)}
+
+                    The link works for {ResetLifetime}, and only once. Setting a new password signs you out everywhere you are signed in.
+
+                    If you did not ask, you can ignore this email: your password stays as it is.
+
+                    MyVideoGameList
+                    """), cancellationToken);
 }

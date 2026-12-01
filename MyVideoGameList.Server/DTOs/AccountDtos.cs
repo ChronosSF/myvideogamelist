@@ -79,6 +79,12 @@ public record UserDataExportDto(
 /// over: what the site keeps about somebody is theirs to see (ADR 0051). The last is when a password
 /// reset last signed the account out everywhere (ADR 0090).
 /// </para>
+/// <para>
+/// <see cref="LinkedSignIns"/> are the providers the account signs in with, each with the id the provider
+/// gave the person's account there, which is all the site keeps of it (ADR 0113 §6). Identity's table, read
+/// here by hand as the account's own columns are; an import never carries it, since a link is proved by
+/// signing in, not by a file.
+/// </para>
 /// </remarks>
 public record AccountExportDto(
     string? Email,
@@ -96,7 +102,13 @@ public record AccountExportDto(
     string ProfileVisibility,
     DateTimeOffset? CreatedAt,
     DateTimeOffset? LastSeenAt,
-    DateTimeOffset? SessionsEndedAt);
+    DateTimeOffset? SessionsEndedAt)
+{
+    public IReadOnlyList<LinkedSignInExportDto> LinkedSignIns { get; init; } = [];
+}
+
+/// <summary>A provider the account signs in with, and the provider's id for the person's account there.</summary>
+public record LinkedSignInExportDto(string Provider, string ProviderKey);
 
 /// <summary>
 /// One game the user has recorded something about.

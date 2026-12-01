@@ -13,6 +13,12 @@ public interface IUserNameClaimService
     /// <summary>Creates the account, with the username already set on it.</summary>
     Task<IdentityResult> RegisterAsync(ApplicationUser user, string password);
 
+    /// <summary>
+    /// Creates the account with no password, the username already set on it, linked to a provider's account:
+    /// one made through a provider (ADR 0113).
+    /// </summary>
+    Task<IdentityResult> RegisterWithLoginAsync(ApplicationUser user, UserLoginInfo login);
+
     /// <summary>Moves the account to a different username.</summary>
     Task<IdentityResult> RenameAsync(ApplicationUser user, string userName);
 }

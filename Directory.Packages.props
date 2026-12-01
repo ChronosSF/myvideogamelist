@@ -12,6 +12,7 @@
     <PackageVersion Include="AWSSDK.CloudFront" Version="4.1.0" />
     <PackageVersion Include="AWSSDK.SecurityToken" Version="4.1.0" />
     <PackageVersion Include="AWSSDK.SimpleEmailV2" Version="4.1.0" />
+    <PackageVersion Include="AWSSDK.SimpleSystemsManagement" Version="4.0.7.3" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="CsvHelper" Version="33.1.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.Facebook" Version="10.0.15" />
