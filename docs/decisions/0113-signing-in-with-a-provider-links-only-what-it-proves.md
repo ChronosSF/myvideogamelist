@@ -97,6 +97,7 @@ For Google:
 - **The answer comes from the userinfo endpoint Google documents.** It is read from the JSON, not from the
   handler's claim mapping, which carries a value as text and says nothing of a field that is absent or false.
   The string `"true"` counts too: Google's own sample ID token writes it so.
+
 For Facebook:
 
 - **Vouched whenever it gives an address**, and never authoritative: Facebook is nobody's mail provider. So an
@@ -189,8 +190,8 @@ registration's words.
   the provider one question, as the reader signs in, and never calls it again.
 - **The account's export lists them**, as `linkedSignIns`. An import never brings one back, since a link is
   proved by signing in, not by a file.
-- **The privacy policy** says what Google sends and what is kept, and names the two cookies a sign-in adds for a
-  few minutes. It now has `#deleting-your-account`, the deletion instructions Meta's app settings ask for.
+- **The privacy policy** says what Google and Facebook send and what is kept, and names the two cookies a
+  sign-in adds for a few minutes. It now has `#deleting-your-account`, the deletion instructions Meta's app settings ask for.
 
 ### 7. The keys: free parameters the API reads itself
 
@@ -205,10 +206,11 @@ registration's words.
 - **Misconfigured does not start.** A path that cannot be read, a name under it the API does not read, and half a
   pair each stop the host. Otherwise a deployment meant to offer the provider would start without it, with a
   clean log. `none` reads as unset, as the admin parameter's does.
-- **Locally**, user secrets, `Authentication:Google:ClientId` and `ClientSecret`.
+- **Locally**, user secrets: `Authentication:Google:ClientId` and `ClientSecret`, and
+  `Authentication:Facebook:AppId` and `AppSecret`.
 - **The redirect address is `Email:SiteUrl`'s origin and the callback path.** Every deployment already states
   that origin, never takes it from a request's host (0089 §2), and the browser harnesses set it to the origin
-  they open. Two overrides on Google's handler put it in place of the request's in both places.
+  they open. Two overrides on each provider's handler put it in place of the request's in both places.
 - **The external cookie lives fifteen minutes.** Identity's five can run out while somebody thinks of a name. It is
   HttpOnly, `Secure` and `Lax`, as the session cookie is, and is forgotten as soon as the sign-in finishes.
 - **Each call to the provider has ten seconds**, rather than the framework's minute, which is also the edge's
@@ -259,8 +261,10 @@ registration's words.
 - **The integration suite** runs the framework's own Google handler, with its state, PKCE and correlation cookie,
   against `StandInGoogle`. That stand-in answers the token exchange and userinfo and checks the client, the
   redirect address and the code verifier as Google would. Every row of §3, the failures, the return address,
-  §5, the export and the logs are tested over PostgreSQL. `ExternalSignInRules`, `LocalReturn`, what Google's
-  answer proves and the keys' reading are unit-tested.
+  §5, the export and the logs are tested over PostgreSQL. Facebook's handler runs the same way against
+  `StandInFacebook`, which checks the app secret proof and answers only the fields asked for.
+  `ExternalSignInRules`, `LocalReturn`, what each provider's answer proves and the keys' reading are
+  unit-tested.
 - **The browser smoke test** signs up with Google end to end, through a stand-in for all three of Google's
   addresses beside IGDB's. The API accepts those addresses in Development only, and only on a loopback address,
   as it accepts Turnstile's siteverify (0092 §5).
@@ -313,5 +317,6 @@ registration's words.
   - whether `email` and `public_profile` need Business Verification for Advanced Access, which Meta's pages
     contradict each other on;
   - whether a `localhost` redirect works for an app in development mode, which only a 2018 Meta post says.
-- **The handler's Graph API version is the framework's.** v22.0 lapses on 20 May 2027, by when a framework
-  release will have moved it, or the three endpoint addresses can name a later version in configuration.
+- **The handler's Graph API version is the framework's.** v22.0 lapses on 20 May 2027. A framework release
+  should have moved it by then. If not, the Facebook registration sets the three endpoints to a later version in
+  code: their configuration keys move a provider only to a stand-in, in Development.
