@@ -13,7 +13,8 @@ public sealed class PasswordReset(
     UserManager<ApplicationUser> users,
     AccountEmails emails,
     EmailPace pace,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<PasswordReset> logger)
 {
     /// <summary>Sends the account its link, unless one went within the pace.</summary>
     /// <remarks>
@@ -61,6 +62,13 @@ public sealed class PasswordReset(
     /// Identity's check of the new stamp, up to half an hour later: somebody resetting a password may be
     /// doing it because somebody else has it. The new stamp is the half of that the reset itself writes.
     /// </para>
+    /// <para>
+    /// <b>Every provider is taken off</b>, once the reset has been written (ADR 0113 §5). The inbox is what owns
+    /// an account, and a provider's link is another way in that its holder may not share: a provider that only
+    /// verified the address once may have linked, or made, the account for somebody who no longer holds it. A
+    /// provider that is the address's own mail provider links again at its next sign-in; any other asks for the
+    /// password just set. Each removal changes the stamp again, which ends nothing the reset had not.
+    /// </para>
     /// </remarks>
     public async Task<IdentityResult> ResetAsync(ApplicationUser user, string token, string newPassword)
     {
@@ -73,7 +81,18 @@ public sealed class PasswordReset(
 
         var result = await users.ResetPasswordAsync(user, token, newPassword);
         if (!result.Succeeded)
+        {
             (user.EmailConfirmed, user.AccessFailedCount, user.LockoutEnd, user.SessionsEndedAt) = before;
+            return result;
+        }
+
+        foreach (var login in await users.GetLoginsAsync(user))
+        {
+            // A refusal here is a write that lost a race with another to the same account; the reset itself
+            // stands, so it is said, at Warning, for the one account left linked.
+            if (!(await users.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey)).Succeeded)
+                logger.LogWarning("A password reset could not take {Provider} off account {UserId}.", login.LoginProvider, user.Id);
+        }
 
         return result;
     }

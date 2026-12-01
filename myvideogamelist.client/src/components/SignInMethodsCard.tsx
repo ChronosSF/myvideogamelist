@@ -88,7 +88,8 @@ export function SignInMethodsCard({ user }: { user: UserProfile }) {
                         <p className="user-card-hint">Set. To change it, use Forgot password? when you sign in.</p>
                     ) : linkSent ? (
                         <p className="user-card-hint" role="status">
-                            A link to set one is on its way to {user.email}. Setting it signs you out everywhere. <StillNothing />
+                            A link to set one is on its way to {user.email}. Setting it signs you out everywhere, and
+                            takes off the services you sign in with until you next sign in with them. <StillNothing />
                         </p>
                     ) : (
                         <>

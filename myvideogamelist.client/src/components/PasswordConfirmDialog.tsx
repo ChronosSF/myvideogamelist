@@ -244,8 +244,8 @@ function NoPasswordYet({ sent, busy, onSend, onCancel, error, email }: {
         <div>
             <p className="dialog-text">
                 Your account has no password yet, because you sign in with another service, and this needs one.
-                We can email you a link to set it. Setting it signs you out everywhere; sign in again, then come
-                back here.
+                We can email you a link to set it. Setting it signs you out everywhere; sign in again with it, then
+                come back here.
             </p>
             {sent && (
                 <p className="dialog-text" role="status">

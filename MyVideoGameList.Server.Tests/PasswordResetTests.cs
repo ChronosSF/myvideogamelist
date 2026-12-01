@@ -44,7 +44,7 @@ public class PasswordResetTests
     /// <summary>The pace, one per test as the application has one.</summary>
     private static EmailPace Pace(IMemoryCache cache) => new(cache, NullLogger<EmailPace>.Instance);
 
-    private PasswordReset Reset(EmailPace pace) => new(users, Emails(), pace, clock);
+    private PasswordReset Reset(EmailPace pace) => new(users, Emails(), pace, clock, NullLogger<PasswordReset>.Instance);
 
     [Fact]
     public async Task SendAsync_WithinThePace_SendsNothingMore()

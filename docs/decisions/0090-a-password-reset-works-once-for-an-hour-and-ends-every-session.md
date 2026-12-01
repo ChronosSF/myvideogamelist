@@ -1,6 +1,7 @@
 # 0090. A password reset is a link that works once, for an hour, and ends every session
 
-**Status:** Implemented. [#422](https://github.com/ChronosSF/myvideogamelist/issues/422), part of
+**Status:** Implemented. Since [0113](0113-signing-in-with-a-provider-links-only-what-it-proves.md) §5 a reset also
+takes off every provider the account signs in with. [#422](https://github.com/ChronosSF/myvideogamelist/issues/422), part of
 [#112](https://github.com/ChronosSF/myvideogamelist/issues/112). Sent through
 [0088](0088-email-goes-through-productions-ses-and-a-deployment-with-no-sender-does-not-start.md)'s sender, in the
 shape of [0089](0089-an-account-signs-in-once-its-address-is-confirmed.md)'s confirmation. Answers the question

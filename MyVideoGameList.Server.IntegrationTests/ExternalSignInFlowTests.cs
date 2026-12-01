@@ -492,8 +492,12 @@ public class ExternalSignInFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal([new LinkedProviderDto("google", "Google", true)], before.Providers);
         await (await browser.SendAsync(HttpMethod.Delete, "/api/user/sign-in/google")).ExpectAsync(HttpStatusCode.Conflict);
 
+        // Setting a password takes Google off (a reset proves the inbox, and ends every other way in), and
+        // Google, the address's own provider, links it again at its next sign-in.
         await SetPasswordAsync(person.Email);
-        await (await browser.LoginAsync(person.Email, Browsers.Password)).ExpectAsync(HttpStatusCode.OK);
+        Assert.Equal((true, true, ""), await AccountAsync(made.Profile.Id));
+        Assert.Equal(Lists, await GoogleAsync(browser, api.Google.CodeFor(person)));
+        Assert.Equal((true, true, person.Sub), await AccountAsync(made.Profile.Id));
 
         var methods = await (await browser.SendAsync(HttpMethod.Delete, "/api/user/sign-in/google"))
             .ReadAsync<SignInMethodsDto>(HttpStatusCode.OK);
@@ -501,6 +505,29 @@ public class ExternalSignInFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal([new LinkedProviderDto("google", "Google", false)], methods.Providers);
         Assert.Equal(made.Profile.Id, (await SignedInAsAsync(browser))?.Id);
         Assert.Equal((true, true, ""), await AccountAsync(made.Profile.Id));
+    }
+
+    [Fact]
+    public async Task APasswordReset_TakesOffALinkThatOnlyVouchedForTheAddress_SoItsOldHolderIsShutOut()
+    {
+        // Somebody whose Google account still says an address they no longer hold makes an account with it.
+        using var holder = api.CreateBrowser();
+        var userName = Browsers.NewUserName("g_stale");
+        var (person, code) = api.Google.Register($"{userName}@example.com");
+        await GoogleAsync(holder, code);
+        var made = await (await ChooseNameAsync(holder, userName)).ReadAsync<ExternalSignedInDto>(HttpStatusCode.OK);
+
+        // The address's owner today asks for a reset, which reaches them, and sets a password.
+        await SetPasswordAsync(person.Email);
+        Assert.Equal((true, true, ""), await AccountAsync(made.Profile.Id));
+        Assert.Null(await SignedInAsAsync(holder));
+
+        // The Google account no longer signs in: it is asked for a password it does not have.
+        using var again = api.CreateBrowser();
+        Assert.Equal(ExternalSignInPage.Path, await GoogleAsync(again, api.Google.CodeFor(person)));
+        Assert.Equal("password", (await PendingAsync(again)).Step);
+        await (await LinkAsync(again, "a-guess-at-it-1")).ExpectAsync(HttpStatusCode.Unauthorized);
+        Assert.Null(await SignedInAsAsync(again));
     }
 
     [Fact]

@@ -226,7 +226,8 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   is the same shape and signs nobody in either**: its link (`/reset-password#…`) works once, for an
   hour, from a token provider of its own whose lifespan the email reads (`PasswordResetTokens`); it
   confirms the address, ends the lockout, and ends every session at its next request through
-  `SessionsEndedAt`, which `AccountSessions` reads beside the stamp. Its writer, `AccountSessions.EndAll`,
+  `SessionsEndedAt`, which `AccountSessions` reads beside the stamp, and takes off every provider the account
+  signs in with (ADR 0113). Its writer, `AccountSessions.EndAll`,
   ends nothing without a write that also changes the stamp. The request answers 202 whatever it names.
   Every paced email goes through `EmailPace.SendAsync`, with a pace per kind and per account, so never
   two resets in five minutes. See `docs/decisions/0090-*`.
@@ -567,7 +568,8 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   account and Start over, and gets one only through the reset link, never a form: the session alone must
   not be able to. The keys are SecureString parameters under `/mvgl/<env>/sign-in`, which the API reads as it
   starts (`SignInParameters`): absent is a provider not offered, while a mistyped name or half a pair stops
-  the host. No log line holds an address or a provider's id. See `docs/decisions/0113-*`.
+  the host. A password reset takes every provider off, since the inbox is what owns an account. No log line
+  holds an address or a provider's id. See `docs/decisions/0113-*`.
 
 - **The rate limiter is narrow on purpose, and the lockout says nothing.** Ten attempts per address
   per five minutes on login, register, the confirmation's resend, the password reset's request and a

@@ -116,8 +116,10 @@ For Google:
   the inbox, replaces the password, confirms the address and ends every session
   ([0090](0090-a-password-reset-works-once-for-an-hour-and-ends-every-session.md)). After that, the provider
   links as usual.
-- **A link outlives the address.** `sub` is the provider's id for the person, which Google never reuses, so a
-  linked account signs in on it alone.
+- **A link outlives the address, but not a password reset.** `sub` is the provider's id for the person, which
+  Google never reuses, so a linked account signs in on it alone. A reset, though, takes every link off (§5).
+  Without that, someone whose Google account still vouches for an address they no longer hold could make an
+  account with it, and keep signing in through Google after the address's owner reclaims it.
 - **Every step reads the answer and the accounts again** and decides again (`ExternalSignInRules`). The page
   never says which step it is on. A name chosen for an address that an account took meanwhile makes nothing,
   and the 409 says what the reader is asked now.
@@ -149,6 +151,11 @@ registration's words.
   which providers are linked, and `DELETE /api/user/sign-in/{provider}` takes one off. It is refused where the
   provider is the only way in. Identity changes the stamp as it unlinks, so this session is renewed, as a
   rename's is.
+- **A password reset takes every provider off.** The inbox is what owns an account
+  (0090), and a link is another way in that the reset's owner may not share. A provider that is the address's
+  own mail provider links again at its next sign-in; any other asks for the password just set. Setting a
+  password on an account with none is a reset too, so it takes its provider off the same way: a Gmail address
+  links again without a word, any other asks once.
 - **The lockout guards the password and nothing else.** A provider's sign-in guesses no password, so a locked
   account still signs in through a provider linked to it, and the failures stand.
 
@@ -260,6 +267,8 @@ registration's words.
   - the redirect address registered at Google meeting the one the API sends.
 
   A userinfo without `hd` would make a Workspace address ask for the password rather than link: the safe side.
+- **A reset now does one thing more** than 0090 says: it takes every provider off, each removal a write of
+  its own after the reset's one write. A removal that loses a race is logged at Warning and leaves that link.
 - **Not built:**
   - linking a provider from settings while signed in, to an account whose address differs;
   - changing a password, which no account could do before either.
