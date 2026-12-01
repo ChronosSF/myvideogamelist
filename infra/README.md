@@ -93,8 +93,8 @@ In this order, and any time before the day:
    `mvgl/prod/turnstile` ([Turnstile, for sign-up](#turnstile-for-sign-up)), the basic-auth pair in the
    `mvgl-prod-basic-auth` store ([The edge](#the-edge)), and `/mvgl/prod/admin-account-id` holding
    dev's admin's account id, which the move carries over unchanged, rather than `none`
-   ([Who the admin is](#who-the-admin-is), ADR 0109). Google's pair under `/mvgl/prod/sign-in` is optional, and
-   can come at any time ([Signing in with Google](#signing-in-with-google)).
+   ([Who the admin is](#who-the-admin-is), ADR 0109). Google's and Facebook's pairs under `/mvgl/prod/sign-in`
+   are optional, and can come at any time ([Signing in with Google and Facebook](#signing-in-with-google-and-facebook)).
 3. The `prod` GitHub environment: required reviewers, deployments from `master` only, the variables
    `AWS_ROLE_ARN` (`Data`'s `DeployRoleArn` output), `AWS_REGION`, `AWS_ACCOUNT_ID` and
    `PROD_DEPLOY_ENABLED` set to `false`, and the secret `PROD_BASIC_AUTH`, the pair as
@@ -460,20 +460,22 @@ environment's profile signed in:
 **Proving it**: the sign-up form draws the widget, and `GET /api/auth/turnstile` answers the site key. A 503
 there is the placeholder still in the secret, or a task started before the pair was set.
 
-## Signing in with Google
+## Signing in with Google and Facebook
 
-The API offers Google where it is given a pair of keys, and nowhere else (ADR 0113). Deployed, the pair is
-two SecureString parameters under `/mvgl/<env>/sign-in`, which the API reads itself as it starts, from the
+The API offers each provider where it is given its pair of keys, and nowhere else (ADR 0113). Deployed, a pair
+is two SecureString parameters under `/mvgl/<env>/sign-in`, which the API reads itself as it starts, from the
 path the `App` stack gives it as `SignIn__ParameterPath`, with the task role's `ssm:GetParametersByPath` on
 that path and nothing more. No stack makes them, and none has to exist: with nothing under the path the API
 starts and offers no provider, and the sign-in dialogs show no button. They cost nothing: standard
 parameters, under the account's default key, `aws/ssm`, as the key ring's are.
 
-What to register at Google, and why each part, is on
-[#111](https://github.com/ChronosSF/myvideogamelist/issues/111). The redirect URI is the environment's host
-and `/api/auth/signin-google`: `https://dev.myvideogamelist.net/api/auth/signin-google`, and production's
-`https://myvideogamelist.net/api/auth/signin-google`. The API builds it from `Email__SiteUrl`, which the
-`App` stack sets from the same host.
+What to register at Google and at Meta, and why each part, is on
+[#111](https://github.com/ChronosSF/myvideogamelist/issues/111). The redirect URI is the environment's host and
+`/api/auth/signin-google` or `/api/auth/signin-facebook`: on dev
+`https://dev.myvideogamelist.net/api/auth/signin-google`, and on production
+`https://myvideogamelist.net/api/auth/signin-google`. The API builds it from `Email__SiteUrl`, which the `App`
+stack sets from the same host. **One Meta app serves dev and production**, with both redirect URIs: Meta's
+ids are per app, and a second app would give every tester a new one at the move to production.
 
 **Once per environment, when its Google client exists**, in Git Bash with `MSYS_NO_PATHCONV=1` in front,
 since the names start with `/`:
@@ -484,6 +486,16 @@ aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/sign-in/google/client-
 
 ```bash
 aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/sign-in/google/client-secret --type SecureString --value "<client secret>"
+```
+
+and for Facebook, with the Meta app's id and secret:
+
+```bash
+aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/sign-in/facebook/app-id --type SecureString --value "<app id>"
+```
+
+```bash
+aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/sign-in/facebook/app-secret --type SecureString --value "<app secret>"
 ```
 
 Then restart the API, which replaces its task by the service's usual rolling deployment:
@@ -497,17 +509,20 @@ aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service api --for
 - **Both or neither.** A task started with one of the two stops at startup, and so does one that finds a
   name under the path that it does not read: a misspelt name would otherwise leave Google off with a clean
   log. Either way the reason is in the task's log, and the task before it keeps serving.
-- **To stop offering Google**, delete both parameters, or set both to `none`, and restart. Accounts linked to
-  it keep their links. One with no password then gets in through **Forgot password?**, whose link sets one.
-- **Locally**, the same two keys as user secrets: `dotnet user-secrets set "Authentication:Google:ClientId"
-  "<client id>"` and `"Authentication:Google:ClientSecret"`, from `MyVideoGameList.Server/`, with
-  `https://localhost:58546/api/auth/signin-google` among the client's redirect URIs.
-- **Production** does the same with `--profile mvgl-prod` and `/mvgl/prod/sign-in/google/…`, with a client of
-  its own.
+- **To stop offering a provider**, delete both its parameters, or set both to `none`, and restart. Accounts
+  linked to it keep their links. One with no password then gets in through **Forgot password?**, whose link
+  sets one.
+- **Locally**, the same keys as user secrets, from `MyVideoGameList.Server/`:
+  `dotnet user-secrets set "Authentication:Google:ClientId" "<client id>"` and
+  `"Authentication:Google:ClientSecret"`, with `https://localhost:58546/api/auth/signin-google` among the
+  client's redirect URIs; and `"Authentication:Facebook:AppId"` and `"Authentication:Facebook:AppSecret"`, of a
+  second Meta app left in development mode, the only kind Meta has said accepts a `localhost` redirect.
+- **Production** does the same with `--profile mvgl-prod` and `/mvgl/prod/sign-in/…`: a Google client of its
+  own, and the one Meta app.
 
-**Proving it**: `GET /api/auth/providers` answers `[{"id":"google","name":"Google"}]`, the sign-in dialog shows
-**Continue with Google**, and signing in with it comes back to the page it began on. An empty list is a task
-started before the pair was set.
+**Proving it**: `GET /api/auth/providers` names each provider whose pair is set, the sign-in dialog shows
+**Continue with Google** and **Continue with Facebook**, and signing in with either comes back to the page it
+began on. A provider missing from the list is a task started before its pair was set.
 
 ## The pipeline
 

@@ -1,10 +1,10 @@
 # 0113. Signing in with a provider links only what the provider proves, makes an account only under a chosen name, and keeps the provider's id and nothing else
 
-**Status:** Implemented for Google ([#427](https://github.com/ChronosSF/myvideogamelist/issues/427), part of
-[#111](https://github.com/ChronosSF/myvideogamelist/issues/111)). Facebook
-([#428](https://github.com/ChronosSF/myvideogamelist/issues/428)) follows on the same machinery. Proved in a
-deployed environment only once the owner has registered a Google client and set its pair (`infra/README.md`,
-"Signing in with Google"). Answers the last consequence of [0033](0033-what-the-api-refuses.md) for signing in
+**Status:** Implemented for Google ([#427](https://github.com/ChronosSF/myvideogamelist/issues/427)) and for
+Facebook ([#428](https://github.com/ChronosSF/myvideogamelist/issues/428)), parts of
+[#111](https://github.com/ChronosSF/myvideogamelist/issues/111). Proved in a deployed environment only once the
+owner has registered each provider's app and set its pair (`infra/README.md`, "Signing in with Google and
+Facebook"). Answers the last consequence of [0033](0033-what-the-api-refuses.md) for signing in
 with a provider. Extends [0089](0089-an-account-signs-in-once-its-address-is-confirmed.md): an account made
 through a provider is confirmed by it. Extends [0095](0095-start-over-empties-the-library-and-keeps-the-account.md)
 §1 and [0024](0024-the-ownership-contract.md) §7 to an account with no password. Reads its keys unlike
@@ -38,6 +38,13 @@ through a provider is confirmed by it. Extends [0095](0095-start-over-empties-th
   - [Its OpenID Connect reference](https://developers.google.com/identity/openid-connect/reference) documents
     the userinfo endpoint `https://openidconnect.googleapis.com/v1/userinfo` and its `email_verified`. No Google
     page read names the v3 address the handler calls.
+- **What Facebook's handler does by default**, at the same tag: it asks for `email`, calls the Graph API at
+  v22.0 for `name`, `email`, `first_name` and `last_name`, and signs each call with `appsecret_proof`. Meta
+  [supports v22.0](https://developers.facebook.com/docs/graph-api/changelog) until 20 May 2027.
+- **What Meta says of its answer**, read on 2026-12-01. Its
+  [User reference](https://developers.facebook.com/docs/graph-api/reference/user) says the `email` field is not
+  returned "if no valid email address is available". It promises nothing about the address having been
+  confirmed, and the field that said so, `verified`, is deprecated. The id is per app.
 - **What Identity does**, at the same tag:
   - `SignInManager.GetExternalLoginInfoAsync` reads the provider's answer from the external cookie, which
     `AddIdentity` gives five minutes.
@@ -90,9 +97,23 @@ For Google:
 - **The answer comes from the userinfo endpoint Google documents.** It is read from the JSON, not from the
   handler's claim mapping, which carries a value as text and says nothing of a field that is absent or false.
   The string `"true"` counts too: Google's own sample ID token writes it so.
+For Facebook:
+
+- **Vouched whenever it gives an address**, and never authoritative: Facebook is nobody's mail provider. So an
+  address from Facebook makes a new account, or asks an existing account's password, and links nothing by
+  itself.
+- **Meta does not promise the address was confirmed.** If it was not its holder's, the reset that reclaims it
+  takes Facebook off with every other way in (§5). That is the same backstop as for a Google address Google
+  verified long ago.
+
+For both:
+
 - **`profile` is not asked for.** A username is chosen, never derived
   ([0027](0027-usernames-and-public-profiles.md)), and a picture is an address its owner gives
-  ([0056](0056-an-avatar-is-an-address-on-a-short-list-of-hosts.md)). The scopes are `openid` and `email`.
+  ([0056](0056-an-avatar-is-an-address-on-a-short-list-of-hosts.md)). Google's scopes are `openid` and
+  `email`. Facebook's permission is `email`, and the only field asked of the Graph API is `email`: the handler's
+  default adds the person's names. Meta grants `public_profile` whatever is asked, and its consent screen says
+  so, but nothing of it is fetched.
 
 ### 3. What an answer may do
 
@@ -204,6 +225,13 @@ registration's words.
 - **The G sits on the dark fill, as Google's own dark samples draw it.** The guidelines' text asks for a white
   background behind it, and their samples have none, so this follows the samples.
 - **The words are the site's own typeface.** The guidelines name Google Sans, which the site does not serve.
+- **Facebook's button is Meta's blue with its white "f"**, from the
+  [Facebook Login guidelines](https://developers.facebook.com/docs/facebook-login/userexperience). They list
+  `#1877F2` among Facebook's blue values (the same page also says `5890FF`, and Meta's logo page gives none),
+  and ask for the approved "f" before the words. The white mark with the letter cut out is the one Meta's brand
+  page names for a Facebook-blue ground.
+- **A dialog taller than the screen scrolls from its top.** With two providers' buttons over its form,
+  sign-up's no longer fits a phone, and its centred overlay cut its top off.
 
 ### 9. What each request admits
 
@@ -272,7 +300,13 @@ registration's words.
 - **Not built:**
   - linking a provider from settings while signed in, to an account whose address differs;
   - changing a password, which no account could do before either.
-- **Facebook ([#428](https://github.com/ChronosSF/myvideogamelist/issues/428))** says what its answer proves in its
-  own registration, and nothing after it changes. Meta's ids are per app, so dev and production share one app,
-  or links made during the trial would not survive the move to production
-  ([0109](0109-devs-data-moves-to-production-as-a-dump-restored-before-its-first-migration.md)).
+- **Facebook said what its answer proves in its own registration, and nothing after it changed.** Meta's ids
+  are per app, so dev and production share one app. Otherwise links made during the trial would not survive the
+  move to production ([0109](0109-devs-data-moves-to-production-as-a-dump-restored-before-its-first-migration.md)).
+- **Not verified for Facebook without its app:**
+  - whether Meta returns an address it has not confirmed;
+  - whether `email` and `public_profile` need Business Verification for Advanced Access, which Meta's pages
+    contradict each other on;
+  - whether a `localhost` redirect works for an app in development mode, which only a 2018 Meta post says.
+- **The handler's Graph API version is the framework's.** v22.0 lapses on 20 May 2027, by when a framework
+  release will have moved it, or the three endpoint addresses can name a later version in configuration.

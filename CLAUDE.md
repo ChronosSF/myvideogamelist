@@ -558,8 +558,8 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   the address the provider is given is `Email:SiteUrl`'s origin, put in by two overrides on the handler
   (`GoogleSignInHandler`): the framework's own is built from the request, which the dev server forwards
   over plain HTTP. What an answer may do is `ExternalSignInRules.Decide`, over two claims each provider's
-  registration sets and nothing else: *vouched* (Google's `email_verified`) and *authoritative* (an
-  `@gmail.com` address or a Workspace `hd`, Google's own rule). **Never link to, or confirm, an unconfirmed
+  registration sets and nothing else: *vouched* (Google's `email_verified`; any address Facebook gives) and
+  *authoritative* (an `@gmail.com` address or a Workspace `hd`, Google's own rule; never Facebook). **Never link to, or confirm, an unconfirmed
   account by a provider**: whoever chose its password never proved the address, and the reset link is how
   its owner claims it. A vouched address that is not authoritative links only on the account's password,
   counted towards the lockout. A new account still chooses its name, through
