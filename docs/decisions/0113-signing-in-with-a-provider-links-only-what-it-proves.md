@@ -44,7 +44,7 @@ through a provider is confirmed by it. Extends [0095](0095-start-over-empties-th
   - `AddLoginAsync` leaves the security stamp alone, and `RemoveLoginAsync` changes it.
   - `ResetPasswordAsync` sets a password whether or not the account had one.
 - **Anybody can make an account with anybody's address.** It stays unconfirmed, and cannot sign in, until the
-  address's owner follows its link (0089). Its password is whoever made it's.
+  address's owner follows its link (0089). Its password is the one whoever made it chose.
 - **An account made through a provider has no password**, and deleting an account and starting over both ask
   for one (0024 §7, 0095 §1).
 - **Sign-up asks Turnstile** because it mails an address a stranger typed
@@ -107,9 +107,11 @@ For Google:
 | A confirmed account has the address, and the provider only vouches | Its password links it. With no password, it signs in another way |
 
 - **Linking by an authoritative address grants nothing new.** Whoever holds the inbox can already reset the
-  password and get in. A provider that verified the address once may be answering for somebody who no longer
-  holds it. So that case asks for the account's password, which counts towards the lockout and answers a locked
-  account as a wrong password, exactly as sign-in does (0033 §1). It shares the sign-in's rate limit.
+  password and get in.
+- **Linking by a merely vouched address asks for the account's password.** A provider that verified the address
+  only once may be answering for somebody who no longer holds it. The password counts towards the lockout and a
+  locked account is answered as a wrong password is, exactly as at sign-in (0033 §1), under the sign-in's rate
+  limit.
 - **An unconfirmed account is never linked to, or confirmed by, a provider.** Somebody who registered the
   address and chose its password never proved the address. Linking would hand them a share of the owner's
   account, and confirming it would let their password in. The reset link is how the owner claims it: it proves
@@ -272,6 +274,9 @@ registration's words.
 - **Not built:**
   - linking a provider from settings while signed in, to an account whose address differs;
   - changing a password, which no account could do before either.
+
+  Both are on [#523](https://github.com/ChronosSF/myvideogamelist/issues/523), with what only the real apps can
+  verify.
 - **Facebook ([#428](https://github.com/ChronosSF/myvideogamelist/issues/428))** says what its answer proves in its
   own registration, and nothing after it changes. Meta's ids are per app, so dev and production share one app,
   or links made during the trial would not survive the move to production
