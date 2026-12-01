@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -109,6 +110,25 @@ public class SignInProviderTests
         Assert.Equal(authoritative, SignInClaims.Says(principal, SignInClaims.Authoritative));
     }
 
+    [Theory]
+    [InlineData("""{"verified":true}""", "someone@example.com", true)]
+    [InlineData("""{"verified":true}""", "someone@gmail.com", true)]
+    [InlineData("""{"verified":false}""", "someone@example.com", false)]
+    [InlineData("""{"verified":"true"}""", "someone@example.com", false)]
+    [InlineData("""{}""", "someone@example.com", false)]
+    [InlineData("""{"verified":true}""", null, false)]
+    public void Describe_DiscordsVerifiedAddressIsVouchedFor_AndNeverAuthoritative(string json, string? email, bool vouched)
+    {
+        var identity = new ClaimsIdentity();
+        if (email is not null) identity.AddClaim(new Claim(ClaimTypes.Email, email));
+        using var user = JsonDocument.Parse(json);
+        DiscordAddress.Describe(user.RootElement, identity);
+
+        var principal = new ClaimsPrincipal(identity);
+        Assert.Equal(vouched, SignInClaims.Says(principal, SignInClaims.Vouched));
+        Assert.False(SignInClaims.Says(principal, SignInClaims.Authoritative));
+    }
+
     // ── Where the reader may land ─────────────────────────────────────────────
 
     [Theory]
@@ -209,9 +229,28 @@ public class SignInProviderTests
         Assert.False(google.SaveTokens);
     }
 
+    [Fact]
+    public void DiscordsPair_OffersDiscord_AtApiV10_WithTheUserAgentItAsksFor()
+    {
+        using var services = Register(settings: [("Authentication:Discord:ClientId", "id"), ("Authentication:Discord:ClientSecret", "secret")]);
+
+        Assert.Equal(new[] { SignInProviderRegistration.Discord }, services.GetRequiredService<SignInProviders>().On);
+        var discord = services.GetRequiredService<IOptionsMonitor<OAuthOptions>>().Get(SignInProviderRegistration.Discord.Scheme);
+        Assert.Equal("/api/auth/signin-discord", discord.CallbackPath);
+        Assert.Equal("https://discord.com/oauth2/authorize", discord.AuthorizationEndpoint);
+        Assert.Equal("https://discord.com/api/v10/oauth2/token", discord.TokenEndpoint);
+        Assert.Equal("https://discord.com/api/v10/users/@me", discord.UserInformationEndpoint);
+        Assert.Equal(new[] { "email", "identify" }, discord.Scope.Order());
+        Assert.False(discord.UsePkce);
+        Assert.False(discord.SaveTokens);
+        Assert.Equal("DiscordBot (https://myvideogamelist.net, 1.0)", discord.Backchannel.DefaultRequestHeaders.UserAgent.ToString());
+    }
+
     [Theory]
     [InlineData("Authentication:Google:ClientId")]
     [InlineData("Authentication:Google:ClientSecret")]
+    [InlineData("Authentication:Discord:ClientId")]
+    [InlineData("Authentication:Discord:ClientSecret")]
     public void HalfAPair_DoesNotStart(string key)
     {
         var failure = Assert.Throws<InvalidOperationException>(() => Register(settings: [(key, "set")]));
@@ -255,10 +294,14 @@ public class SignInProviderTests
         var settings = SignInParameters.Map("/mvgl/dev/sign-in", [
             ("/mvgl/dev/sign-in/google/client-id", "id"),
             ("/mvgl/dev/sign-in/google/client-secret", "secret"),
+            ("/mvgl/dev/sign-in/discord/client-id", "discord-id"),
+            ("/mvgl/dev/sign-in/discord/client-secret", "discord-secret"),
         ]);
 
         Assert.Equal("id", settings["Authentication:Google:ClientId"]);
         Assert.Equal("secret", settings["Authentication:Google:ClientSecret"]);
+        Assert.Equal("discord-id", settings["Authentication:Discord:ClientId"]);
+        Assert.Equal("discord-secret", settings["Authentication:Discord:ClientSecret"]);
     }
 
     [Fact]

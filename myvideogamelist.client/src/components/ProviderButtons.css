@@ -40,6 +40,14 @@
     color: var(--color-google-text);
 }
 
+/* Discord publishes no sign-in button, and asks that nobody copy its look, its colours among it. So the button is
+   the site's own outline, and Discord is its symbol, white, as its brand page allows (ADR 0114 §4). */
+.provider-button[data-provider='discord'] {
+    background: transparent;
+    border: 1px solid var(--color-line-strong);
+    color: var(--color-fg);
+}
+
 /* The provider's mark, unchanged, at the size Google's own samples draw it. */
 .provider-mark {
     display: block;
