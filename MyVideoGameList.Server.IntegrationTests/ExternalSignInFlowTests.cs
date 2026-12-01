@@ -404,7 +404,7 @@ public class ExternalSignInFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task AProviderNotOffered_EndsOnThePageThatSaysSo()
     {
         using var browser = api.CreateBrowser();
-        var start = await browser.GetAsync("/api/auth/external/facebook");
+        var start = await browser.GetAsync("/api/auth/external/apple");
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
         Assert.Equal("/continue-sign-in#error=not-offered", start.Headers.Location!.OriginalString);
     }

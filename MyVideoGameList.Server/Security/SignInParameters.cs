@@ -33,22 +33,17 @@ public static class SignInParameters
     /// <summary>The configuration key naming the path, which the App stack sets and nothing else does.</summary>
     public const string PathKey = "SignIn:ParameterPath";
 
-    /// <summary>
-    /// Each parameter under the path, by its name there, and the configuration key it is read into. The Facebook
-    /// pair is read now, so that it can be set before the code that uses it ships.
-    /// </summary>
+    /// <summary>Each parameter under the path, by its name there, and the configuration key it is read into.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Keys = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["google/client-id"] = $"{SignInProviderRegistration.SectionName}:Google:ClientId",
         ["google/client-secret"] = $"{SignInProviderRegistration.SectionName}:Google:ClientSecret",
-        ["facebook/app-id"] = $"{SignInProviderRegistration.SectionName}:Facebook:AppId",
-        ["facebook/app-secret"] = $"{SignInProviderRegistration.SectionName}:Facebook:AppSecret",
     };
 
     /// <summary>How long one request to Systems Manager may take, before the host gives up starting.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
-    /// <summary>A bound on the pages read: ten parameters a page, and four are read.</summary>
+    /// <summary>A bound on the pages read: ten parameters a page, and two are read.</summary>
     private const int MaxPages = 5;
 
     /// <summary>Adds the parameters under the configured path to the configuration, where a path is configured.</summary>
@@ -95,7 +90,7 @@ public static class SignInParameters
             if (string.IsNullOrEmpty(next)) return found;
         }
 
-        throw new InvalidOperationException($"More than {MaxPages} pages of parameters under {path}; only four are read.");
+        throw new InvalidOperationException($"More than {MaxPages} pages of parameters under {path}; only {Keys.Count} are read.");
     }
 
     /// <summary>

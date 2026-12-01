@@ -61,8 +61,8 @@ describe('PrivacyPage', () => {
             .toHaveAttribute('href', DISCORD_INVITE_URL);
     });
 
-    it("says how to delete an account at the address Meta's app settings link to", () => {
-        // `#deleting-your-account` is the data deletion instructions URL registered with Meta (ADR 0113).
+    it('says how to delete an account, at an address of its own that a provider can be given', () => {
+        // `#deleting-your-account`, which a provider's app settings can link to (ADR 0113).
         renderPage();
 
         const instructions = document.getElementById('deleting-your-account');

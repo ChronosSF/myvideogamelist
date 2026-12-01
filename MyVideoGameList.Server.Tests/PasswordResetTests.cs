@@ -212,7 +212,7 @@ public class PasswordResetTests
     {
         var account = NewAccount();
         users.ResetPasswordAsync(account, "token", "new-password-1").Returns(IdentityResult.Success);
-        users.GetLoginsAsync(account).Returns([new UserLoginInfo("Google", "g-1", "Google"), new UserLoginInfo("Facebook", "f-1", "Facebook")]);
+        users.GetLoginsAsync(account).Returns([new UserLoginInfo("Google", "g-1", "Google"), new UserLoginInfo("Google", "g-2", "Google")]);
         users.RemoveLoginAsync(account, Arg.Any<string>(), Arg.Any<string>()).Returns(IdentityResult.Success);
 
         using var cache = new MemoryCache(new MemoryCacheOptions());
@@ -220,7 +220,7 @@ public class PasswordResetTests
 
         Assert.True(result.Succeeded);
         await users.Received(1).RemoveLoginAsync(account, "Google", "g-1");
-        await users.Received(1).RemoveLoginAsync(account, "Facebook", "f-1");
+        await users.Received(1).RemoveLoginAsync(account, "Google", "g-2");
     }
 
     [Fact]

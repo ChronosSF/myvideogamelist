@@ -70,7 +70,7 @@ public class SignInProviderTests
     public void Decide_AProviderThatVerifiedTheAddressOnce_AsksForThePassword_OrSendsToTheOtherWayIn()
     {
         Assert.Equal(ExternalStep.Password, ExternalSignInRules.Decide(true, false, null, Account()));
-        Assert.Equal(ExternalStep.OtherMethod, ExternalSignInRules.Decide(true, false, null, Account(password: false, others: "Facebook")));
+        Assert.Equal(ExternalStep.OtherMethod, ExternalSignInRules.Decide(true, false, null, Account(password: false, others: "Another provider")));
     }
 
     [Theory]
@@ -255,14 +255,10 @@ public class SignInProviderTests
         var settings = SignInParameters.Map("/mvgl/dev/sign-in", [
             ("/mvgl/dev/sign-in/google/client-id", "id"),
             ("/mvgl/dev/sign-in/google/client-secret", "secret"),
-            ("/mvgl/dev/sign-in/facebook/app-id", "app"),
-            ("/mvgl/dev/sign-in/facebook/app-secret", "app-secret"),
         ]);
 
         Assert.Equal("id", settings["Authentication:Google:ClientId"]);
         Assert.Equal("secret", settings["Authentication:Google:ClientSecret"]);
-        Assert.Equal("app", settings["Authentication:Facebook:AppId"]);
-        Assert.Equal("app-secret", settings["Authentication:Facebook:AppSecret"]);
     }
 
     [Fact]

@@ -6,6 +6,11 @@
     background: rgba(0, 0, 0, 0.6);
     display: flex;
     align-items: center;
+    /* A panel taller than the screen, as sign-up's is on a short one once a provider's button is drawn over its
+       form, starts at the top and scrolls, rather than being centred past the top where nothing reaches it.
+       Browsers without `safe` keep the line above. */
+    align-items: safe center;
+    overflow-y: auto;
     justify-content: center;
     z-index: 100;
     padding: 1rem;

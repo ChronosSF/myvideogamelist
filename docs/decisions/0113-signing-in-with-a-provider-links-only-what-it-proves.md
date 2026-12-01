@@ -1,10 +1,10 @@
 # 0113. Signing in with a provider links only what the provider proves, makes an account only under a chosen name, and keeps the provider's id and nothing else
 
 **Status:** Implemented for Google ([#427](https://github.com/ChronosSF/myvideogamelist/issues/427), part of
-[#111](https://github.com/ChronosSF/myvideogamelist/issues/111)). Facebook
-([#428](https://github.com/ChronosSF/myvideogamelist/issues/428)) follows on the same machinery. Proved in a
-deployed environment only once the owner has registered a Google client and set its pair (`infra/README.md`,
-"Signing in with Google"). Answers the last consequence of [0033](0033-what-the-api-refuses.md) for signing in
+[#111](https://github.com/ChronosSF/myvideogamelist/issues/111)). Proved in a deployed environment only once the
+owner has registered a Google client and set its pair (`infra/README.md`, "Signing in with Google"). Facebook
+([#428](https://github.com/ChronosSF/myvideogamelist/issues/428)) was dropped on 2026-12-01 at the owner's word,
+and its unused registration and package went with it. Answers the last consequence of [0033](0033-what-the-api-refuses.md) for signing in
 with a provider. Extends [0089](0089-an-account-signs-in-once-its-address-is-confirmed.md): an account made
 through a provider is confirmed by it. Extends [0095](0095-start-over-empties-the-library-and-keeps-the-account.md)
 §1 and [0024](0024-the-ownership-contract.md) §7 to an account with no password. Reads its keys unlike
@@ -169,12 +169,12 @@ registration's words.
 - **The account's export lists them**, as `linkedSignIns`. An import never brings one back, since a link is
   proved by signing in, not by a file.
 - **The privacy policy** says what Google sends and what is kept, and names the two cookies a sign-in adds for a
-  few minutes. It now has `#deleting-your-account`, the deletion instructions Meta's app settings ask for.
+  few minutes. It now has `#deleting-your-account`, which says how to delete an account, or ask us to.
 
 ### 7. The keys: free parameters the API reads itself
 
 - **Where they live.** SecureString parameters under `/mvgl/<env>/sign-in`: `google/client-id` and
-  `google/client-secret`, and Facebook's `app-id` and `app-secret`. The API reads them as it starts
+  `google/client-secret`. The API reads them as it starts
   (`SignInParameters`), from the path the App stack gives it, and the task role may read that path and nothing
   more. They are standard parameters under the account's default `aws/ssm` key, which costs nothing.
 - **No KMS grant.** The key ring is kept the same way ([0043](0043-where-the-key-ring-lives.md)), and its task
@@ -206,6 +206,8 @@ registration's words.
 - **The G sits on the dark fill, as Google's own dark samples draw it.** The guidelines' text asks for a white
   background behind it, and their samples have none, so this follows the samples.
 - **The words are the site's own typeface.** The guidelines name Google Sans, which the site does not serve.
+- **A dialog taller than the screen scrolls from its top.** With a provider's button over its form, sign-up
+  outgrows a short screen, and its centred overlay cut its top off where nothing could reach it.
 
 ### 9. What each request admits
 
@@ -279,7 +281,6 @@ registration's words.
 
   Both are on [#523](https://github.com/ChronosSF/myvideogamelist/issues/523), with what only the real apps can
   verify.
-- **Facebook ([#428](https://github.com/ChronosSF/myvideogamelist/issues/428))** says what its answer proves in its
-  own registration, and nothing after it changes. Meta's ids are per app, so dev and production share one app,
-  or links made during the trial would not survive the move to production
-  ([0109](0109-devs-data-moves-to-production-as-a-dump-restored-before-its-first-migration.md)).
+- **A second provider says what its answer proves in its own registration**, and nothing after it changes. With
+  Google alone, the step for an account that signs in another way (§3's last row) is never reached: an account
+  with no password is one Google made, and is linked to it.
