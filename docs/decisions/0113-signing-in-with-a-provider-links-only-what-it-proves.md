@@ -301,8 +301,10 @@ registration's words.
   - the redirect address registered at Google meeting the one the API sends.
 
   A userinfo without `hd` would make a Workspace address ask for the password rather than link: the safe side.
-- **A reset now does one thing more** than 0090 says: it takes every provider off, each removal a write of
-  its own after the reset's one write. A removal that loses a race is logged at Warning and leaves that link.
+- **A reset now does one thing more** than 0090 says: it takes every provider off, in one transaction with the
+  reset's own write. That write locks the account's row until the commit, so nothing lands between them. A
+  removal refused anyway rolls the reset back, which answers as the race it is, a 409 to try again, with the link
+  still working. A reset that left a link standing would undo the one thing it takes the links off for.
 - **Not built:**
   - linking a provider from settings while signed in, to an account whose address differs;
   - changing a password, which no account could do before either.
