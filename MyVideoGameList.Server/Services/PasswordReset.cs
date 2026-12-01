@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using MyVideoGameList.Server.Data;
 using MyVideoGameList.Server.Models;
 using MyVideoGameList.Server.Security;
 using MyVideoGameList.Server.Services.Email;
@@ -11,10 +13,10 @@ namespace MyVideoGameList.Server.Services;
 /// </summary>
 public sealed class PasswordReset(
     UserManager<ApplicationUser> users,
+    ApplicationDbContext db,
     AccountEmails emails,
     EmailPace pace,
-    TimeProvider clock,
-    ILogger<PasswordReset> logger)
+    TimeProvider clock)
 {
     /// <summary>Sends the account its link, unless one went within the pace.</summary>
     /// <remarks>
@@ -63,11 +65,18 @@ public sealed class PasswordReset(
     /// doing it because somebody else has it. The new stamp is the half of that the reset itself writes.
     /// </para>
     /// <para>
-    /// <b>Every provider is taken off</b>, once the reset has been written (ADR 0113 §5). The inbox is what owns
-    /// an account, and a provider's link is another way in that its holder may not share: a provider that only
+    /// <b>Every provider is taken off</b>, in the same transaction (ADR 0113 §5). The inbox is what owns an
+    /// account, and a provider's link is another way in that its holder may not share: a provider that only
     /// verified the address once may have linked, or made, the account for somebody who no longer holds it. A
     /// provider that is the address's own mail provider links again at its next sign-in; any other asks for the
     /// password just set. Each removal changes the stamp again, which ends nothing the reset had not.
+    /// </para>
+    /// <para>
+    /// <b>All of it, or none.</b> The reset's own update locks the account's row until the commit, so no other
+    /// write to the account lands between it and the removals, and a link added elsewhere meanwhile fails its
+    /// own update rather than surviving. A removal that is refused anyway rolls the reset back with it and is
+    /// answered as the race it is: the link still works, and the page asks to try again. A reset that left a link
+    /// standing would be the one thing this is for, undone.
     /// </para>
     /// </remarks>
     public async Task<IdentityResult> ResetAsync(ApplicationUser user, string token, string newPassword)
@@ -79,20 +88,28 @@ public sealed class PasswordReset(
         user.LockoutEnd = null;
         AccountSessions.EndAll(user, clock.GetUtcNow());
 
-        var result = await users.ResetPasswordAsync(user, token, newPassword);
-        if (!result.Succeeded)
+        // Through the execution strategy, as every transaction here is (ADR 0038): it retries nothing today, and
+        // EF refuses a transaction of ours under one that would.
+        var result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            (user.EmailConfirmed, user.AccessFailedCount, user.LockoutEnd, user.SessionsEndedAt) = before;
-            return result;
-        }
+            await using var transaction = await db.Database.BeginTransactionAsync();
 
-        foreach (var login in await users.GetLoginsAsync(user))
-        {
-            // A refusal here is a write that lost a race with another to the same account; the reset itself
-            // stands, so it is said, at Warning, for the one account left linked.
-            if (!(await users.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey)).Succeeded)
-                logger.LogWarning("A password reset could not take {Provider} off account {UserId}.", login.LoginProvider, user.Id);
-        }
+            var reset = await users.ResetPasswordAsync(user, token, newPassword);
+            if (!reset.Succeeded) return reset;
+
+            foreach (var login in await users.GetLoginsAsync(user))
+            {
+                var removed = await users.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey);
+                if (!removed.Succeeded) return removed;
+            }
+
+            // Not the request's token: a reader gone after every write would only throw a finished reset away.
+            await transaction.CommitAsync(CancellationToken.None);
+            return reset;
+        });
+
+        if (!result.Succeeded)
+            (user.EmailConfirmed, user.AccessFailedCount, user.LockoutEnd, user.SessionsEndedAt) = before;
 
         return result;
     }
