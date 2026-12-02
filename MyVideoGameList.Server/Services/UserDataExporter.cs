@@ -215,6 +215,18 @@ public class UserDataExporter(ApplicationDbContext db, TimeProvider clock) : IUs
         if (account is null)
             throw new InvalidOperationException($"No account row for user '{userId}'.");
 
+        // Identity's, so not a manifest table, and read here as the account's own columns are (ADR 0113 §6).
+        account = account with
+        {
+            LinkedSignIns = await db.UserLogins
+                .AsNoTracking()
+                .Where(login => login.UserId == userId)
+                .OrderBy(login => login.LoginProvider)
+                .ThenBy(login => login.ProviderKey)
+                .Select(login => new LinkedSignInExportDto(login.LoginProvider, login.ProviderKey))
+                .ToListAsync(cancellationToken),
+        };
+
         var draft = new ExportDraft
         {
             UserId = userId,

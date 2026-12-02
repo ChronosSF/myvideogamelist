@@ -72,9 +72,11 @@ paths:
 - **A new endpoint that changes state needs no new guard**, but it does have to use a method that
   says so. The write guard exempts `GET`, `HEAD` and `OPTIONS`, so a state change behind a `GET` is
   both forgeable and cacheable.
-- Only `/api/auth/login`, `/api/auth/register`, `/api/auth/resend-confirmation` and
-  `/api/auth/forgot-password` are rate-limited by address, and adding a policy to anything a loader calls
-  would throttle every visitor at once — see `docs/decisions/0033-*`, `0089-*` and `0090-*`. The reset
+- Only `/api/auth/login`, `/api/auth/register`, `/api/auth/resend-confirmation`,
+  `/api/auth/forgot-password`, and a provider's sign-in's two steps, `/api/auth/external/account` and
+  `/api/auth/external/link`, are rate-limited by address, and adding a policy to anything a loader calls
+  would throttle every visitor at once — see `docs/decisions/0033-*`, `0089-*`, `0090-*` and `0113-*`. A
+  provider's start and callback are `GET`s a page anywhere can send a browser to, and are not limited. The reset
   itself, `/api/auth/reset-password`, is not: its token cannot be guessed, and a limit there only spent
   the budget of somebody who had just failed to sign in. The one
   other limit is per account, in two actions: `RepublishLimits`, on making a profile public and on a

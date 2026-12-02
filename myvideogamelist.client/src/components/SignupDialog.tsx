@@ -9,6 +9,7 @@ import {
 } from '@/types/auth';
 import { useDismissOnOutsidePress } from '@/lib/useDismissOnOutsidePress';
 import { DialogClose } from './DialogClose';
+import { ProviderButtons } from './ProviderButtons';
 import { CheckYourInbox } from './CheckYourInbox';
 import { TurnstileWidget } from './TurnstileWidget';
 import './LoginDialog.css';
@@ -100,6 +101,10 @@ export function SignupDialog({ onClose, onSwitchToLogin }: Props) {
                 {close}
 
                 <h2 id="signup-title" className="dialog-title">Create Account</h2>
+
+                {/* A provider's sign-up still asks for a username, on the page that finishes it, and asks no
+                    Turnstile: it mails nobody (ADR 0113). */}
+                <ProviderButtons />
 
                 <form onSubmit={handleSubmit} noValidate>
                     {/* First, because it is the one field on this form that other people will see

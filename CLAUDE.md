@@ -41,7 +41,7 @@ build behind a stand-in that does route `/api` (ADR 0060).
 | `npm run typecheck` | `react-router typegen && tsc -b` — use this, never bare `tsc` |
 | `npm run test` | Vitest, jsdom + Testing Library. `npm run test:watch` to iterate |
 | `npm run visual` | Before-and-after screenshots of the pages, compared pixel by pixel, for a change meant to look the same. Needs two dev servers and a local test account, whose email and password it reads from the shell or from `visual/.env` (ignored by git); `visual/playwright.config.ts` says how. Not run by CI |
-| `npm run e2e` | The browser smoke test, over the production shape: sign up, add a game to a list, reload, it is still there; and beside it, a forgotten password reset from its email and signed in with (ADR 0090). Builds the front end and serves it with `server/index.ts`, as the image does, beside the API under `dotnet run`, with a stand-in in front that routes `/api/*` to the API as the balancer does, and one for IGDB behind, so it needs no IGDB credentials, and stand-ins for Cloudflare's Turnstile script in the browser and its siteverify beside IGDB's (ADR 0092), so a run reaches no third party. Needs PostgreSQL up, ports 5180–5183 free, and once, `npx playwright install chromium`. Keeps a database of its own on the compose server, `mvgl_e2e`, never `myvideogamelist`, created on the first run; `E2E_CONNECTION_STRING` points it elsewhere. Run by CI. See ADR 0060 |
+| `npm run e2e` | The browser smoke test, over the production shape: sign up, add a game to a list, reload, it is still there; and beside it, a forgotten password reset from its email and signed in with (ADR 0090), and a sign-up with Google that chooses its name (ADR 0113). Builds the front end and serves it with `server/index.ts`, as the image does, beside the API under `dotnet run`, with a stand-in in front that routes `/api/*` to the API as the balancer does, and one for IGDB behind, so it needs no IGDB credentials, and stand-ins for Cloudflare's Turnstile script in the browser and its siteverify beside IGDB's (ADR 0092), and for Google's three addresses there too (ADR 0113), so a run reaches no third party. Needs PostgreSQL up, ports 5180–5183 free, and once, `npx playwright install chromium`. Keeps a database of its own on the compose server, `mvgl_e2e`, never `myvideogamelist`, created on the first run; `E2E_CONNECTION_STRING` points it elsewhere. Run by CI. See ADR 0060 |
 | `npm run lighthouse` | Lighthouse CI on five pages of the `npm run e2e` shape, on a phone and a desktop, then axe-core on the same pages. Fails on an accessibility, best-practices or SEO score, or a count of console errors, that leaves `lighthouse/budgets.ts`'s baseline, on layout shift over 0.02 or script or page weight over budget, and on an axe rule or contrast pair a page did not already break; performance warns. Needs PostgreSQL up, ports 5190–5193 free, IGDB's image host reachable and, once, `npx playwright install chromium`. Keeps `mvgl_lighthouse` (or `LIGHTHOUSE_CONNECTION_STRING`); reports in `lighthouse/reports/`. Run by CI. See ADR 0068 |
 | `npm run build` | Production build |
 | `npm run audit` | `npm audit` over the lock file, devDependencies included, with no install: high and critical fail, lower ones are printed. `npm run audit:lighthouse` does the same over Lighthouse CI's lock file, `npm run audit:infra` over the CDK CLI's, which Deploy dev runs (#339), and CI's Dependency audit job runs all three. `scripts/audit.mjs` holds a list of accepted advisories for each, every entry with its reason and a date: the client's for want of any fix, Lighthouse CI's for want of one its dependents' ranges allow (ADR 0068 §9). See ADR 0061 |
@@ -227,7 +227,8 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   is the same shape and signs nobody in either**: its link (`/reset-password#…`) works once, for an
   hour, from a token provider of its own whose lifespan the email reads (`PasswordResetTokens`); it
   confirms the address, ends the lockout, and ends every session at its next request through
-  `SessionsEndedAt`, which `AccountSessions` reads beside the stamp. Its writer, `AccountSessions.EndAll`,
+  `SessionsEndedAt`, which `AccountSessions` reads beside the stamp, and takes off every provider the account
+  signs in with (ADR 0113). Its writer, `AccountSessions.EndAll`,
   ends nothing without a write that also changes the stamp. The request answers 202 whatever it names.
   Every paced email goes through `EmailPace.SendAsync`, with a pace per kind and per account, so never
   two resets in five minutes. See `docs/decisions/0090-*`.
@@ -553,9 +554,28 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   `JudgingTurnstile`, the client's `@/test/turnstile`, and the e2e stand-ins. See
   `docs/decisions/0092-*`.
 
+- **Signing in with a provider links only what the provider proves, and its redirect address is
+  configuration.** The callback is `/api/auth/signin-{provider}`, under `/api/` so the edge routes it, and
+  the address the provider is given is `Email:SiteUrl`'s origin, put in by two overrides on the handler
+  (`GoogleSignInHandler`): the framework's own is built from the request, which the dev server forwards
+  over plain HTTP. What an answer may do is `ExternalSignInRules.Decide`, over two claims each provider's
+  registration sets and nothing else: *vouched* (Google's `email_verified`) and *authoritative* (an
+  `@gmail.com` address or a Workspace `hd`, Google's own rule). **Never link to, or confirm, an unconfirmed
+  account by a provider**: whoever chose its password never proved the address, and the reset link is how
+  its owner claims it. A vouched address that is not authoritative links only on the account's password,
+  counted towards the lockout. A new account still chooses its name, through
+  `UserNameClaimService.RegisterWithLoginAsync`, the account and its link in one transaction, confirmed, with
+  no password, no email and no Turnstile. An account with no password is answered 409 `noPassword` at Delete
+  account and Start over, and gets one only through the reset link, never a form: the session alone must
+  not be able to. The keys are SecureString parameters under `/mvgl/<env>/sign-in`, which the API reads as it
+  starts (`SignInParameters`): absent is a provider not offered, while a mistyped name or half a pair stops
+  the host. A password reset takes every provider off, since the inbox is what owns an account. No log line
+  holds an address or a provider's id. See `docs/decisions/0113-*`.
+
 - **The rate limiter is narrow on purpose, and the lockout says nothing.** Ten attempts per address
-  per five minutes on login, register, the confirmation's resend and the password reset's request
-  only, which share one budget (ADR 0089, 0090); not on the reset itself, whose token cannot be guessed — the SSR server calls this API for every visitor, so
+  per five minutes on login, register, the confirmation's resend, the password reset's request and a
+  provider's sign-in's two steps, its name and its password, only, which share one budget (ADR 0089,
+  0090, 0113); not on the reset itself, whose token cannot be guessed — the SSR server calls this API for every visitor, so
   a limit partitioned by address anywhere a loader reaches would throttle the whole site as one
   client. Identity locks an account after five failures but answers exactly as it answers a wrong
   password, because announcing a lockout tells an attacker the account exists. The password typed again

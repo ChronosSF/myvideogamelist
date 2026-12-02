@@ -93,7 +93,8 @@ In this order, and any time before the day:
    `mvgl/prod/turnstile` ([Turnstile, for sign-up](#turnstile-for-sign-up)), the basic-auth pair in the
    `mvgl-prod-basic-auth` store ([The edge](#the-edge)), and `/mvgl/prod/admin-account-id` holding
    dev's admin's account id, which the move carries over unchanged, rather than `none`
-   ([Who the admin is](#who-the-admin-is), ADR 0109).
+   ([Who the admin is](#who-the-admin-is), ADR 0109). Google's pair under `/mvgl/prod/sign-in` is optional, and
+   can come at any time ([Signing in with Google](#signing-in-with-google)).
 3. The `prod` GitHub environment: required reviewers, deployments from `master` only, the variables
    `AWS_ROLE_ARN` (`Data`'s `DeployRoleArn` output), `AWS_REGION`, `AWS_ACCOUNT_ID` and
    `PROD_DEPLOY_ENABLED` set to `false`, and the secret `PROD_BASIC_AUTH`, the pair as
@@ -458,6 +459,55 @@ environment's profile signed in:
 
 **Proving it**: the sign-up form draws the widget, and `GET /api/auth/turnstile` answers the site key. A 503
 there is the placeholder still in the secret, or a task started before the pair was set.
+
+## Signing in with Google
+
+The API offers Google where it is given a pair of keys, and nowhere else (ADR 0113). Deployed, the pair is
+two SecureString parameters under `/mvgl/<env>/sign-in`, which the API reads itself as it starts, from the
+path the `App` stack gives it as `SignIn__ParameterPath`, with the task role's `ssm:GetParametersByPath` on
+that path and nothing more. No stack makes them, and none has to exist: with nothing under the path the API
+starts and offers no provider, and the sign-in dialogs show no button. They cost nothing: standard
+parameters, under the account's default key, `aws/ssm`, as the key ring's are.
+
+What to register at Google, and why each part, is on
+[#111](https://github.com/ChronosSF/myvideogamelist/issues/111). The redirect URI is the environment's host
+and `/api/auth/signin-google`: `https://dev.myvideogamelist.net/api/auth/signin-google`, and production's
+`https://myvideogamelist.net/api/auth/signin-google`. The API builds it from `Email__SiteUrl`, which the
+`App` stack sets from the same host.
+
+**Once per environment, when its Google client exists**, in Git Bash with `MSYS_NO_PATHCONV=1` in front,
+since the names start with `/`:
+
+```bash
+aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/sign-in/google/client-id --type SecureString --value "<client id>"
+```
+
+```bash
+aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/sign-in/google/client-secret --type SecureString --value "<client secret>"
+```
+
+Then restart the API, which replaces its task by the service's usual rolling deployment:
+
+```bash
+aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service api --force-new-deployment
+```
+
+- **Before or after the release that reads them**, either way. The release that first names the path is an
+  ordinary run of `Deploy dev`, and finds nothing there until the pair is set.
+- **Both or neither.** A task started with one of the two stops at startup, and so does one that finds a
+  name under the path that it does not read: a misspelt name would otherwise leave Google off with a clean
+  log. Either way the reason is in the task's log, and the task before it keeps serving.
+- **To stop offering Google**, delete both parameters, or set both to `none`, and restart. Accounts linked to
+  it keep their links. One with no password then gets in through **Forgot password?**, whose link sets one.
+- **Locally**, the same two keys as user secrets: `dotnet user-secrets set "Authentication:Google:ClientId"
+  "<client id>"` and `"Authentication:Google:ClientSecret"`, from `MyVideoGameList.Server/`, with
+  `https://localhost:58546/api/auth/signin-google` among the client's redirect URIs.
+- **Production** does the same with `--profile mvgl-prod` and `/mvgl/prod/sign-in/google/…`, with a client of
+  its own.
+
+**Proving it**: `GET /api/auth/providers` answers `[{"id":"google","name":"Google"}]`, the sign-in dialog shows
+**Continue with Google**, and signing in with it comes back to the page it began on. An empty list is a task
+started before the pair was set.
 
 ## The pipeline
 

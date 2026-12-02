@@ -18,7 +18,10 @@ namespace MyVideoGameList.Server.Security;
 /// every visitor's server render into a single bucket and throttle the site as though it were one
 /// abusive client. Browsers call <c>/api/auth/login</c>, <c>/api/auth/register</c>,
 /// <c>/api/auth/resend-confirmation</c> and <c>/api/auth/forgot-password</c> directly and nothing else does, which is what makes the address a meaningful partition here and nowhere
-/// else yet. Volume control for the rest belongs at the edge, with the CDN in front of it.
+/// else yet. So do the two steps of a sign-in through a provider that the reader answers, a name for a new
+/// account and the password that links one (ADR 0113); not its start and callback, which are <c>GET</c>s a page
+/// anywhere can send a browser to, each of which would spend that visitor's budget. Volume control for the
+/// rest belongs at the edge, with the CDN in front of it.
 /// </para>
 /// <para>
 /// Two acts are also limited per account, by <see cref="RepublishLimits"/>, and those are partitioned

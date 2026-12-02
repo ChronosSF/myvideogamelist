@@ -36,6 +36,53 @@ export interface UserProfile extends ProfileDetails {
      * with the default look and shown the choices as coming soon; the server refuses their saves.
      */
     canChooseLook: boolean;
+    /**
+     * Whether the account has a password. One made through a provider has none until its owner sets one,
+     * through the reset link (ADR 0113 §5), and the confirmations that ask for a password say so rather
+     * than asking. Absent from an API that predates it, which had no other kind of account: read
+     * `hasPassword !== false`.
+     */
+    hasPassword?: boolean;
+}
+
+/** A provider this deployment offers sign-in with, mirroring `SignInProviderDto` (ADR 0113). */
+export interface SignInProvider {
+    /** Its id in the API's addresses: `/api/auth/external/{id}`. */
+    id: string;
+    /** What a person knows it by. */
+    name: string;
+}
+
+/**
+ * Where a sign-in through a provider stands, as the API names it: `ExternalStep` on the server, and
+ * `expired` for no answer at all.
+ */
+export type ExternalStep =
+    | 'sign-in'
+    | 'link'
+    | 'choose-name'
+    | 'password'
+    | 'unconfirmed'
+    | 'other-method'
+    | 'linked-elsewhere'
+    | 'no-address'
+    | 'expired';
+
+/** A sign-in through a provider that needs the reader, mirroring `ExternalPendingDto`. */
+export interface ExternalPending {
+    provider: string;
+    providerName: string;
+    /** The address the provider gave, or null where it vouches for none. */
+    email: string | null;
+    step: ExternalStep;
+    /** For `other-method`: the providers the account holding the address signs in with. */
+    otherProviders: string[];
+}
+
+/** How the signed-in account signs in, mirroring `SignInMethodsDto`. */
+export interface SignInMethods {
+    hasPassword: boolean;
+    providers: { id: string; name: string; linked: boolean }[];
 }
 
 /**

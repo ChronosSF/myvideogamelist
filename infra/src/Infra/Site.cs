@@ -49,6 +49,13 @@ public sealed record Site(string Env)
     /// <summary>The Parameter Store path the Data Protection key ring lives under (ADR 0043).</summary>
     public string DataProtectionPath => $"/mvgl/{Env}/data-protection";
 
+    /// <summary>
+    /// The Parameter Store path the sign-in providers' keys live under, as SecureString parameters set by hand
+    /// (ADR 0113): <c>google/client-id</c> and <c>google/client-secret</c> beneath it. The API reads it as it
+    /// starts, and a path with nothing under it offers no provider, so nothing has to exist before a deploy.
+    /// </summary>
+    public string SignInParameterPath => $"/mvgl/{Env}/sign-in";
+
     /// <summary>The ECS cluster both services run in.</summary>
     public string ClusterName => Prefix;
 

@@ -97,6 +97,11 @@ public record AuthMessageDto(string Message);
 /// policy for itself.
 /// </para>
 /// <para>
+/// <paramref name="HasPassword"/> says whether the account has a password at all, which one made through a
+/// provider does not until its owner sets one (ADR 0113 §5): the settings page and the two confirmations
+/// that ask for the password read it, rather than asking for something the account cannot give.
+/// </para>
+/// <para>
 /// <paramref name="DisplayName"/>, <paramref name="AvatarUrl"/> and <paramref name="Bio"/> are what
 /// the settings page edits, and they ride here rather than behind a request of their own so that a
 /// save can hand the whole profile back as the other changes do. None is more than a few hundred
@@ -114,7 +119,8 @@ public record UserProfileDto(
     LookDto Look,
     bool CanChooseLook,
     string ProfileVisibility,
-    bool IsAdmin)
+    bool IsAdmin,
+    bool HasPassword)
 {
     /// <summary>
     /// The one projection, for every endpoint that answers with the signed-in user — signing in,
@@ -133,7 +139,8 @@ public record UserProfileDto(
             LookDto.For(user, LookPolicy.CanChoose(isAdmin)),
             LookPolicy.CanChoose(isAdmin),
             user.ProfileVisibility,
-            isAdmin);
+            isAdmin,
+            user.PasswordHash is not null);
 }
 
 /// <summary>

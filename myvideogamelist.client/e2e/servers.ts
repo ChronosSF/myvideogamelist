@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { PlaywrightTestConfig } from '@playwright/test';
 import { outboxFor } from './outbox';
-import { IGDB_CLIENT, loopback, TURNSTILE, TURNSTILE_SITEVERIFY, type HarnessPorts } from './stand-ins';
+import { GOOGLE, IGDB_CLIENT, loopback, TURNSTILE, TURNSTILE_SITEVERIFY, type HarnessPorts } from './stand-ins';
 
 /** Resolved from this file, so that a config anywhere can start the servers. */
 const API_PROJECT = fileURLToPath(new URL('../../MyVideoGameList.Server', import.meta.url));
@@ -69,6 +69,13 @@ export function serversUnderTest(
                 Turnstile__SiteKey: TURNSTILE.siteKey,
                 Turnstile__SecretKey: TURNSTILE.secret,
                 Turnstile__SiteVerifyUrl: `${igdb}${TURNSTILE_SITEVERIFY}`,
+                // Google offered, with a client only the stand-in knows, at the stand-in's three addresses,
+                // over any keys a developer's user secrets hold (ADR 0113).
+                Authentication__Google__ClientId: GOOGLE.clientId,
+                Authentication__Google__ClientSecret: GOOGLE.clientSecret,
+                Authentication__Google__AuthorizationEndpoint: `${igdb}${GOOGLE.authorization}`,
+                Authentication__Google__TokenEndpoint: `${igdb}${GOOGLE.token}`,
+                Authentication__Google__UserInformationEndpoint: `${igdb}${GOOGLE.userInformation}`,
             },
         },
         {

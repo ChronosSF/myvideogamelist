@@ -204,6 +204,18 @@ public sealed class AppStack : Stack
             Resources = [parameterArn, $"{parameterArn}/*"],
         }));
 
+        // The sign-in providers' keys, which the API reads itself as it starts, from SecureString parameters set by
+        // hand (ADR 0113). Read, never written. Encrypted under the account's default key, aws/ssm, as the key ring
+        // is, whose key policy lets the account's principals decrypt through Systems Manager, so no KMS grant: the
+        // key ring has read the same way since ADR 0043 with the statement above and nothing more.
+        var signInArn = $"arn:{Aws.PARTITION}:ssm:{Region}:{Account}:parameter{site.SignInParameterPath}";
+        task.TaskRole.AddToPrincipalPolicy(new PolicyStatement(new PolicyStatementProps
+        {
+            Sid = "SignInProviderKeys",
+            Actions = ["ssm:GetParametersByPath"],
+            Resources = [signInArn, $"{signInArn}/*"],
+        }));
+
         var container = task.AddContainer("api", new ContainerDefinitionOptions
         {
             Image = ContainerImage.FromEcrRepository(data.ApiRepository, imageTag),
@@ -216,6 +228,8 @@ public sealed class AppStack : Stack
                 ["ASPNETCORE_ENVIRONMENT"] = Production,
                 ["ConnectionStrings__DefaultConnection"] = Connection.String(data, site),
                 ["DataProtection__ParameterPath"] = site.DataProtectionPath,
+                // Where the sign-in providers' keys are, if any are (ADR 0113). The path, never the keys.
+                ["SignIn__ParameterPath"] = site.SignInParameterPath,
                 // The balancer's subnets are the trust list, and the limit stays 1 even behind
                 // CloudFront, because the balancer preserves the header (ADR 0033, 0044).
                 ["ForwardedHeaders__Enabled"] = "true",

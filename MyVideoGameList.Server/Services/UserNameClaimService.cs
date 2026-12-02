@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using MyVideoGameList.Server.Data;
 using MyVideoGameList.Server.Models;
 
 namespace MyVideoGameList.Server.Services;
@@ -32,7 +33,8 @@ namespace MyVideoGameList.Server.Services;
 /// again before the write, so that a collision is a second draw rather than a refused sign-up (ADR 0096).
 /// </para>
 /// </remarks>
-public class UserNameClaimService(UserManager<ApplicationUser> userManager, TimeProvider clock) : IUserNameClaimService
+public class UserNameClaimService(UserManager<ApplicationUser> userManager, ApplicationDbContext db, TimeProvider clock)
+    : IUserNameClaimService
 {
     /// <summary>
     /// How many ids registration tries before it gives up. Out of 30^12, with a million accounts, a draw
@@ -41,7 +43,51 @@ public class UserNameClaimService(UserManager<ApplicationUser> userManager, Time
     /// </summary>
     internal const int PublicIdDraws = 5;
 
-    public async Task<IdentityResult> RegisterAsync(ApplicationUser user, string password)
+    public Task<IdentityResult> RegisterAsync(ApplicationUser user, string password) =>
+        ClaimAsync(user, () => userManager.CreateAsync(user, password));
+
+    /// <remarks>
+    /// The account and its link in one transaction, so that neither is ever written without the other: an
+    /// account with no password and no link is one nobody can sign in to, holding a name and an address
+    /// nobody else can then claim. A link the provider's account already has elsewhere refuses the second
+    /// write, and the first is rolled back with it (ADR 0113 §3).
+    /// </remarks>
+    public async Task<IdentityResult> RegisterWithLoginAsync(ApplicationUser user, UserLoginInfo login)
+    {
+        try
+        {
+            return await ClaimLinkedAsync(user, login);
+        }
+        catch (DbUpdateException)
+        {
+            // Identity reads before it writes the link, so a link committed first is its ordinary refusal; one
+            // committed while this transaction waited on it is the primary key's, as an exception. Confirmed by
+            // reading again, after the rollback, as the name's race is, and rethrown when it was not this race.
+            // What this request's context still tracks of the account it did not write is cleared first.
+            db.ChangeTracker.Clear();
+            if (await userManager.FindByLoginAsync(login.LoginProvider, login.ProviderKey) is null) throw;
+            return IdentityResult.Failed(userManager.ErrorDescriber.LoginAlreadyAssociated());
+        }
+    }
+
+    private Task<IdentityResult> ClaimLinkedAsync(ApplicationUser user, UserLoginInfo login) =>
+        ClaimAsync(user, () => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+
+            var created = await userManager.CreateAsync(user);
+            if (!created.Succeeded) return created;
+
+            var linked = await userManager.AddLoginAsync(user, login);
+            if (!linked.Succeeded) return linked;
+
+            // Not the request's token: a reader gone after both writes would only throw a finished account away.
+            await transaction.CommitAsync(CancellationToken.None);
+            return IdentityResult.Success;
+        }));
+
+    /// <summary>Dates the account, makes sure of its public id, and writes it with <paramref name="create"/>.</summary>
+    private async Task<IdentityResult> ClaimAsync(ApplicationUser user, Func<Task<IdentityResult>> create)
     {
         var now = clock.GetUtcNow();
         user.CreatedAt = now;
@@ -49,7 +95,7 @@ public class UserNameClaimService(UserManager<ApplicationUser> userManager, Time
         await DrawFreePublicIdAsync(user);
         try
         {
-            return await TranslatingTheRace(user, () => userManager.CreateAsync(user, password));
+            return await TranslatingTheRace(user, create);
         }
         catch (DbUpdateException)
         {
@@ -59,7 +105,7 @@ public class UserNameClaimService(UserManager<ApplicationUser> userManager, Time
             if (!await PublicIdTakenByAnotherAsync(user)) throw;
             user.PublicId = PublicIdPolicy.New();
             await DrawFreePublicIdAsync(user);
-            return await TranslatingTheRace(user, () => userManager.CreateAsync(user, password));
+            return await TranslatingTheRace(user, create);
         }
     }
 

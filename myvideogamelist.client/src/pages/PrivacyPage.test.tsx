@@ -51,7 +51,7 @@ describe('PrivacyPage', () => {
             .toHaveAttribute('href', '/user/settings#your-data');
         // Every place that says where to write about your data says the same address.
         const contacts = screen.getAllByRole('link', { name: SUPPORT_EMAIL });
-        expect(contacts).toHaveLength(5);
+        expect(contacts).toHaveLength(6);
         for (const contact of contacts) expect(contact).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
         expect(screen.getByRole('link', { name: /^Commission for Personal Data Protection ?\(opens in a new tab\)$/ }))
             .toHaveAttribute('href', 'https://cpdp.bg/en/');
@@ -59,5 +59,14 @@ describe('PrivacyPage', () => {
         // full stop, as on the terms page.
         expect(screen.getByRole('link', { name: /^our Discord server ?\(opens in a new tab\)$/ }))
             .toHaveAttribute('href', DISCORD_INVITE_URL);
+    });
+
+    it('says how to delete an account, at an address of its own that a provider can be given', () => {
+        // `#deleting-your-account`, which a provider's app settings can link to (ADR 0113).
+        renderPage();
+
+        const instructions = document.getElementById('deleting-your-account');
+        expect(instructions).toHaveTextContent(/open your settings and press Delete account/);
+        expect(instructions).toHaveTextContent(/emails you a link to set one/);
     });
 });
