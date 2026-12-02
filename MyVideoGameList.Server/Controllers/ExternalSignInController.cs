@@ -64,6 +64,8 @@ public class ExternalSignInController(
     /// <param name="returnUrl">A path on this site; anything else is the home page (<see cref="LocalReturn"/>).</param>
     /// <param name="remember">Whether the session should outlive the browser, as the sign-in dialog's box says.</param>
     [HttpGet("external/{provider}")]
+    // A fresh state and a correlation cookie each time: nothing between here and the browser may keep one.
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public ActionResult<AuthMessageDto> Start(string provider, [FromQuery] string? returnUrl, [FromQuery] bool remember = false)
     {
         // A navigation, so a page rather than a JSON 404: the button of a provider switched off since the dialog

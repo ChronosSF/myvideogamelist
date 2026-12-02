@@ -12,10 +12,15 @@ import './ProviderButtons.css';
 const MARKS: Readonly<Record<string, string>> = { google: googleMark };
 
 /**
- * Where the reader is, read as the buttons draw: a dialog is drawn only in the browser, over whatever page is
- * open, and redrawn as its own state changes, which reads this again. The server's answer is the home page.
+ * Where the reader is, read as the buttons draw, and again on the browser's back and forward, which a dialog left
+ * open can outlive. A dialog is drawn only in the browser, over whatever page is open; the server's answer is the
+ * home page. A navigation of the router's own raises no event, so the press reads the address again as well
+ * (`toWhereThisPageIs`).
  */
-const noChange = () => () => {};
+function onBackOrForward(onChange: () => void) {
+    window.addEventListener('popstate', onChange);
+    return () => window.removeEventListener('popstate', onChange);
+}
 const ON_THE_SERVER = { pathname: '/', search: '' };
 const onTheServer = () => ON_THE_SERVER;
 let lastPlace = ON_THE_SERVER;
@@ -35,7 +40,14 @@ function whereThisPageIs() {
  */
 export function ProviderButtons({ remember = false }: { remember?: boolean }) {
     const providers = useSignInProviders();
-    const here = useSyncExternalStore(noChange, whereThisPageIs, onTheServer);
+    const here = useSyncExternalStore(onBackOrForward, whereThisPageIs, onTheServer);
+
+    // At the press, before the browser follows the link, so that it comes back to the page the reader is on
+    // whatever moved since the buttons were drawn. A middle press opens it in a tab of its own, from here too.
+    const toWhereThisPageIs = (id: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+        const { pathname, search } = window.location;
+        event.currentTarget.href = providerStart(id, pathname, search, remember);
+    };
 
     if (providers.length === 0) return null;
 
@@ -47,6 +59,8 @@ export function ProviderButtons({ remember = false }: { remember?: boolean }) {
                     href={providerStart(provider.id, here.pathname, here.search, remember)}
                     className="provider-button"
                     data-provider={provider.id}
+                    onClick={toWhereThisPageIs(provider.id)}
+                    onAuxClick={toWhereThisPageIs(provider.id)}
                 >
                     {MARKS[provider.id] !== undefined && (
                         <img src={MARKS[provider.id]} alt="" width={20} height={20} className="provider-mark" />

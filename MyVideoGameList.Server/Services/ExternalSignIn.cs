@@ -268,7 +268,21 @@ public sealed class ExternalSignIn(
         };
 
         var result = await claims.RegisterWithLoginAsync(user, answer.Login);
-        if (!result.Succeeded) return (null, ExternalStep.ChooseName, result);
+        if (!result.Succeeded)
+        {
+            // Another tab may have made the account, or the address been claimed, between the read and the write:
+            // the answer is decided again. Signed in by the other tab's account, which is the provider's account's
+            // own; somewhere else now, for the page to redraw; and only a refusal with the step unchanged is about
+            // the name.
+            var now = await ResolveAsync(answer);
+            if (now.Step == ExternalStep.SignIn)
+            {
+                await FinishAsync(answer, now.Account!, "signed in");
+                return (now.Account, now.Step, null);
+            }
+
+            return now.Step == ExternalStep.ChooseName ? (null, now.Step, result) : (null, now.Step, null);
+        }
 
         await FinishAsync(answer, user, "made a new account, and signed in");
         return (user, ExternalStep.SignIn, null);
@@ -308,11 +322,12 @@ public sealed class ExternalSignIn(
 
         if (!(await users.AddLoginAsync(account, answer.Login)).Succeeded)
         {
-            // Another tab linked it between the read and the write: the answer signs in to whatever it is
-            // linked to now, which the password typed here has no say over.
+            // Another tab linked it between the read and the write. Only to this account, whose password was just
+            // typed, does this request finish; linked anywhere else, the page is told where things stand now, and
+            // signing in there is that answer's own, not this password's.
             var now = await ResolveAsync(answer);
-            if (now.Step != ExternalStep.SignIn) return (null, now.Step, false);
-            account = now.Account!;
+            if (now.Step != ExternalStep.SignIn || now.Account!.Id != account.Id)
+                return (null, now.Step == ExternalStep.SignIn ? ExternalStep.LinkedElsewhere : now.Step, false);
         }
 
         await FinishAsync(answer, account, "linked by its password, and signed in");
