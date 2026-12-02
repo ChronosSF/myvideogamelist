@@ -24,8 +24,15 @@ export const LABEL = 'changelog';
 
 const SECTION = /^#{1,6}[ \t]+changelog[ \t#]*$/i;
 const HEADING = /^#{1,6}[ \t]/;
-const BULLET = /^[ \t]*[-*+•][ \t]+/;
+const BULLET = /^[ \t]*(?:[-*+•]|\d+[.)])[ \t]+/;
 const COMMIT = /^[0-9a-f]{40}$/;
+/** How long a request to GitHub or Discord may take, so a stalled one cannot hold the deploy's job. */
+const REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * Who may edit a description after its merge and still be posted: whoever opened it with write access
+ * to the repository. Anyone else can change their own description after it was reviewed.
+ */
+const TRUSTED_AUTHORS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 /** Discord's limit on a message's content, in characters. */
 const MESSAGE_LIMIT = 2000;
@@ -74,7 +81,9 @@ export function messages(lines) {
     let current = TITLE;
     for (const line of lines) {
         let bullet = `- ${line}`;
-        if (bullet.length > MESSAGE_LIMIT) bullet = `${bullet.slice(0, MESSAGE_LIMIT - 1)}…`;
+        // Short enough to sit under the title, so no message is ever the title alone.
+        const room = MESSAGE_LIMIT - TITLE.length - 1;
+        if (bullet.length > room) bullet = `${bullet.slice(0, room - 1)}…`;
         if (current.length + 1 + bullet.length > MESSAGE_LIMIT) {
             out.push(current);
             current = bullet;
@@ -89,6 +98,7 @@ export function messages(lines) {
 async function github(fetchFn, token, path, init = {}) {
     const response = await fetchFn(`https://api.github.com${path}`, {
         ...init,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: {
             accept: 'application/vnd.github+json',
             authorization: `Bearer ${token}`,
@@ -118,29 +128,54 @@ export async function commitsBetween({ fetch, token, repo, from, to }) {
     return { status, since, shas };
 }
 
-const SEARCH = `query($q: String!) {
-  search(query: $q, type: ISSUE, first: 100) {
+const SEARCH = `query($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $after) {
     issueCount
-    nodes { ... on PullRequest { number body mergedAt mergeCommit { oid } } }
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        number body mergedAt mergeCommit { oid }
+        authorAssociation author { login } lastEditedAt editor { login }
+      }
+    }
   }
 }`;
 
 /**
- * The labelled pull requests merged since a week before `since`, newest hundred. Which of them the
- * release carries is decided by their merge commits, not by the date, so the week only bounds the
- * search; it is there for a commit dated earlier than it reached master.
+ * The labelled pull requests merged since a week before `since`, a page of a hundred at a time. Which
+ * of them the release carries is decided by their merge commits, not by the date, so the week only
+ * bounds the search; it is there for a commit dated earlier than it reached master. GitHub's search
+ * hands back a thousand at most, which `total` lets the caller see.
  */
 export async function labelledPullRequests({ fetch, token, repo, since }) {
     if (Number.isNaN(Date.parse(since))) throw new Error(`GitHub's compare gave no date for the site's commit (${since})`);
     const day = new Date(Date.parse(since) - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const q = `repo:${repo} is:pr is:merged label:${LABEL} merged:>=${day}`;
-    const answer = await github(fetch, token, '/graphql', {
-        method: 'POST',
-        body: JSON.stringify({ query: SEARCH, variables: { q } }),
-    });
-    if (answer.errors?.length) throw new Error(`GitHub's search failed: ${answer.errors.map((e) => e.message).join('; ')}`);
-    const { issueCount, nodes } = answer.data.search;
-    return { total: issueCount, pulls: nodes.filter((node) => node.number) };
+    const pulls = [];
+    let total = 0;
+    let after = null;
+    do {
+        const answer = await github(fetch, token, '/graphql', {
+            method: 'POST',
+            body: JSON.stringify({ query: SEARCH, variables: { q, after } }),
+        });
+        if (answer.errors?.length) throw new Error(`GitHub's search failed: ${answer.errors.map((e) => e.message).join('; ')}`);
+        const { issueCount, pageInfo, nodes } = answer.data.search;
+        total = issueCount;
+        pulls.push(...nodes.filter((node) => node.number));
+        after = pageInfo?.hasNextPage && nodes.length ? pageInfo.endCursor : null;
+    } while (after);
+    return { total, pulls };
+}
+
+/**
+ * Whether a pull request's description was changed after its merge by somebody who could not have
+ * written to the repository, which is to say after its review, by its outside author.
+ */
+export function editedAfterReview(pull) {
+    if (TRUSTED_AUTHORS.has(pull.authorAssociation)) return false;
+    if (!pull.lastEditedAt || pull.lastEditedAt <= pull.mergedAt) return false;
+    return !pull.editor || pull.editor.login === pull.author?.login;
 }
 
 async function post({ fetch, webhook, content, wait }) {
@@ -149,6 +184,7 @@ async function post({ fetch, webhook, content, wait }) {
     for (let attempt = 1; ; attempt++) {
         const response = await fetch(url, {
             method: 'POST',
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             headers: { 'content-type': 'application/json' },
             // Nobody is mentioned, whatever a line says: an @everyone in a description is text.
             body: JSON.stringify({ content, allowed_mentions: { parse: [] }, flags: SUPPRESS_EMBEDS }),
@@ -188,7 +224,7 @@ export async function announce({ from, to, repo, token, webhook, fetch, log, war
 
     const { total, pulls } = await labelledPullRequests({ fetch, token, repo, since: range.since });
     if (total > pulls.length) {
-        warn(`GitHub found ${total} labelled pull requests and handed back ${pulls.length}; any older ones in this release are left out.`);
+        warn(`GitHub found ${total} labelled pull requests and handed back ${pulls.length}; any of the rest that this release carries are left out.`);
     }
     const released = pulls
         .filter((pull) => pull.mergeCommit && range.shas.has(pull.mergeCommit.oid))
@@ -200,6 +236,10 @@ export async function announce({ from, to, repo, token, webhook, fetch, log, war
 
     const lines = [];
     for (const pull of released) {
+        if (editedAfterReview(pull)) {
+            warn(`#${pull.number}'s description was edited by its author after the merge, which nobody has reviewed, so it says nothing.`);
+            continue;
+        }
         const said = changelogLines(pull.body);
         if (!said.length) warn(`#${pull.number} is labelled ${LABEL} and has no ## Changelog section, so it says nothing.`);
         lines.push(...said);

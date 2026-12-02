@@ -35,6 +35,11 @@ describe('changelogLines', () => {
         assert.deepEqual(changelogLines(body), ['The lists page remembers which list you had open.', 'A fix that wraps.']);
     });
 
+    it('takes a numbered list a line at a time', () => {
+        const body = '## Changelog\n1. You can reorder your backlog.\n2) Scores show their count.\n';
+        assert.deepEqual(changelogLines(body), ['You can reorder your backlog.', 'Scores show their count.']);
+    });
+
     it('says nothing for a missing section, an empty one, or a placeholder left in a comment', () => {
         assert.deepEqual(changelogLines('## Summary\n- a change'), []);
         assert.deepEqual(changelogLines(null), []);
@@ -55,12 +60,14 @@ describe('messages', () => {
         assert.equal(out.length, 2);
         for (const text of out) assert.ok(text.length <= 2000, `${text.length} characters`);
         assert.equal(out.join('\n').match(/^- x+$/gm).length, 4);
-        assert.ok(messages(['y'.repeat(2500)]).every((text) => text.length <= 2000));
+        const long = messages(['y'.repeat(2500)]);
+        assert.equal(long.length, 1, 'an over-long line still sits under the title');
+        assert.ok(long[0].startsWith("**What's new**\n- y") && long[0].endsWith('…') && long[0].length <= 2000);
     });
 });
 
 /** A fetch that is GitHub and Discord at once, answering from the arguments, and keeping every request. */
-function standIn({ status = 'ahead', pulls = [], discord = [204] } = {}) {
+function standIn({ status = 'ahead', pulls = [], discord = [204], pageSize = 100 } = {}) {
     const requests = [];
     const answers = [...discord];
     const json = (body, code = 200) => new Response(JSON.stringify(body), { status: code, headers: { 'content-type': 'application/json' } });
@@ -75,7 +82,13 @@ function standIn({ status = 'ahead', pulls = [], discord = [204] } = {}) {
                 commits: IN_RANGE.map((sha) => ({ sha })),
             });
         }
-        if (url === 'https://api.github.com/graphql') return json({ data: { search: { issueCount: pulls.length, nodes: pulls } } });
+        if (url === 'https://api.github.com/graphql') {
+            // A cursor is the index of the page's first node, as a string.
+            const start = Number(JSON.parse(init.body).variables.after ?? 0);
+            const end = start + pageSize;
+            const pageInfo = { hasNextPage: end < pulls.length, endCursor: String(end) };
+            return json({ data: { search: { issueCount: pulls.length, pageInfo, nodes: pulls.slice(start, end) } } });
+        }
         if (url.startsWith(WEBHOOK)) {
             const code = answers.shift() ?? 204;
             return code === 429 ? json({ retry_after: 0.25 }, 429) : new Response(null, { status: code });
@@ -85,8 +98,18 @@ function standIn({ status = 'ahead', pulls = [], discord = [204] } = {}) {
     return { fetch, requests };
 }
 
-function pull(number, mergeCommit, body, mergedAt = `2026-12-01T1${number % 10}:00:00Z`) {
-    return { number, body, mergedAt, mergeCommit: { oid: mergeCommit } };
+function pull(number, mergeCommit, body, mergedAt = `2026-12-01T1${number % 10}:00:00Z`, more = {}) {
+    return {
+        number,
+        body,
+        mergedAt,
+        mergeCommit: { oid: mergeCommit },
+        authorAssociation: 'OWNER',
+        author: { login: 'owner' },
+        lastEditedAt: null,
+        editor: null,
+        ...more,
+    };
 }
 
 async function run(options, stand) {
@@ -139,6 +162,33 @@ describe('announce', () => {
         assert.match(warnings[0], /#13 is labelled changelog and has no ## Changelog section/);
         assert.deepEqual(result, { texts: [], posted: 0 });
         assert.deepEqual(posts(stand.requests), []);
+    });
+
+    it("leaves out a description its outside author changed after the merge, and nobody else's edit", async () => {
+        const merged = '2026-12-01T10:00:00Z';
+        const later = '2026-12-01T12:00:00Z';
+        const outsider = { authorAssociation: 'CONTRIBUTOR', author: { login: 'outsider' } };
+        const stand = standIn({
+            pulls: [
+                pull(20, IN_RANGE[0], '## Changelog\n- Rewritten after review.', merged, { ...outsider, lastEditedAt: later, editor: { login: 'outsider' } }),
+                pull(21, IN_RANGE[0], '## Changelog\n- Edited before the merge.', merged, { ...outsider, lastEditedAt: '2026-12-01T09:00:00Z', editor: { login: 'outsider' } }),
+                pull(22, IN_RANGE[0], '## Changelog\n- Put right by the owner.', merged, { ...outsider, lastEditedAt: later, editor: { login: 'owner' } }),
+                pull(23, IN_RANGE[0], '## Changelog\n- The owner\'s own, edited later.', merged, { lastEditedAt: later, editor: { login: 'owner' } }),
+            ],
+        });
+        const { result, warnings } = await run({}, stand);
+        assert.equal(warnings.length, 1);
+        assert.match(warnings[0], /#20's description was edited by its author after the merge/);
+        assert.equal(result.texts[0], "**What's new**\n- Edited before the merge.\n- Put right by the owner.\n- The owner's own, edited later.");
+    });
+
+    it('reads every page of the search', async () => {
+        const pulls = [0, 1, 2].map((i) => pull(30 + i, IN_RANGE[0], `## Changelog\n- Change ${i}.`, `2026-12-01T1${i}:00:00Z`));
+        const stand = standIn({ pulls, pageSize: 2 });
+        const { result, warnings } = await run({}, stand);
+        assert.deepEqual(warnings, []);
+        assert.equal(stand.requests.filter((r) => r.url.endsWith('/graphql')).length, 2);
+        assert.equal(result.texts[0], "**What's new**\n- Change 0.\n- Change 1.\n- Change 2.");
     });
 
     it("asks nothing when the site's commit before the release is not known, or is the release", async () => {

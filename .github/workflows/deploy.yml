@@ -319,6 +319,7 @@ jobs:
       # processes have to say they are the commit this run built: /version is the SSR server's and
       # /api/version the API's (ADR 0059), so a release that left either on an older image fails here.
       - name: Smoke test
+        id: smoke
         if: env.AWAKE == 'true' && steps.app.outputs.present == 'true'
         env:
           SHA: ${{ steps.release.outputs.sha }}
@@ -402,6 +403,8 @@ jobs:
               exit 1
             fi
           done
+          # Only here is the release known to be this commit; the announcement below waits for it.
+          echo "verified=true" >> "$GITHUB_OUTPUT"
 
       # The release is out, and is this run's commit. What it brought players goes to the Discord server:
       # the `## Changelog` section of each pull request it carries that has the `changelog` label, posted
@@ -409,9 +412,10 @@ jobs:
       # for the pair's reasons above, and an environment without one posts nothing, which is how the
       # environment players are not on stays quiet. Nothing here fails a release that is already out: the
       # script warns and puts the text in the run's summary, and continue-on-error keeps a fault in the
-      # script itself from painting a good release red.
+      # script itself from painting a good release red. A smoke test that skipped the commit check, for
+      # want of the pair, says nothing of what is live, so nothing is announced after it.
       - name: Announce the release
-        if: env.AWAKE == 'true' && steps.app.outputs.present == 'true'
+        if: env.AWAKE == 'true' && steps.app.outputs.present == 'true' && steps.smoke.outputs.verified == 'true'
         continue-on-error: true
         env:
           FROM: ${{ steps.before.outputs.sha }}

@@ -48,12 +48,17 @@ commit is among those commits, whatever way it was merged. The search's week onl
 commit dated earlier than it reached master.
 
 The descriptions are read on the day of the release, so a label or a section can still be put right
-after the merge.
+after the merge. Not by just anyone, though: the repository is public, and an outside author can edit
+their own description after it was reviewed. So a pull request whose author has no write access
+(`authorAssociation` other than `OWNER`, `MEMBER` or `COLLABORATOR`) and whose description that author
+last edited after the merge (`lastEditedAt`, `editor`) says nothing, with a warning. An edit by
+somebody who can write to the repository is posted.
 
 ### 4. Posted after the smoke test, and never a failure
 
 The step runs after the smoke test, which is the first point at which the release is known to be out and
-to be this commit. It posts "What's new" and a bullet per line, oldest merge first, split where Discord's
+to be this commit, and only when the smoke test did check the commit: behind a door whose pair the
+environment does not hold, it skips that check, and nothing is announced. It posts "What's new" and a bullet per line, oldest merge first, split where Discord's
 2,000 characters would be passed. It mentions nobody, whatever a line says (`allowed_mentions` empty),
 and a link in a line does not unfurl (`flags: 4`, `SUPPRESS_EMBEDS`).
 
