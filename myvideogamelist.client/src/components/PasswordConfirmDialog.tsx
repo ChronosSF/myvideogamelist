@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { AuthContext } from '@/contexts/AuthContext';
 import type { UseDataExportResult } from '@/hooks/useDataExport';
+import { StillNothing } from './StillNothing';
 import { useDismissOnOutsidePress } from '@/lib/useDismissOnOutsidePress';
 import './LoginDialog.css';
 
@@ -56,6 +58,14 @@ export function PasswordConfirmDialog({
     onConfirm,
     exporter,
 }: Props) {
+    // Read without requiring the provider, which every page has and a test of this dialog alone need not.
+    const auth = useContext(AuthContext);
+    const user = auth?.user ?? null;
+    // An account made through a provider has no password to type (ADR 0113 §5). It is offered the reset
+    // link, which sets one through the inbox, and the deed asks for that password afterwards.
+    const noPassword = user?.hasPassword === false;
+    const [linkSent, setLinkSent] = useState(false);
+
     const [password, setPassword] = useState('');
     const [confirming, setConfirming] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -158,6 +168,27 @@ export function PasswordConfirmDialog({
                 </div>
                 {exporter.error && <div className="dialog-error" role="alert">{exporter.error}</div>}
 
+                {noPassword ? (
+                    <NoPasswordYet
+                        sent={linkSent}
+                        busy={busy}
+                        onSend={async () => {
+                            setError(null);
+                            setConfirming(true);
+                            try {
+                                await auth?.requestPasswordReset(user?.email ?? '');
+                                setLinkSent(true);
+                            } catch (err) {
+                                setError(err instanceof Error ? err.message : failure);
+                            } finally {
+                                setConfirming(false);
+                            }
+                        }}
+                        onCancel={cancel}
+                        error={error}
+                        email={user?.email ?? ''}
+                    />
+                ) : (
                 <form onSubmit={handleSubmit} noValidate>
                     <div className="dialog-field">
                         <label className="dialog-label" htmlFor={passwordId}>Password</label>
@@ -190,7 +221,48 @@ export function PasswordConfirmDialog({
                         </button>
                     </div>
                 </form>
+                )}
             </div>
         </dialog>
+    );
+}
+
+/**
+ * What the dialog asks of an account with no password: to set one first, through the reset link, which proves
+ * the inbox where the session alone would prove nothing (ADR 0113 §5). Setting it signs the account out
+ * everywhere, as a reset does, so the deed is done after signing in again.
+ */
+function NoPasswordYet({ sent, busy, onSend, onCancel, error, email }: {
+    sent: boolean;
+    busy: boolean;
+    onSend: () => Promise<void>;
+    onCancel: () => void;
+    error: string | null;
+    email: string;
+}) {
+    return (
+        <div>
+            <p className="dialog-text">
+                Your account has no password yet, because you sign in with another service, and this needs one.
+                We can email you a link to set it. Setting it signs you out everywhere; sign in again with it, then
+                come back here.
+            </p>
+            {sent && (
+                <p className="dialog-text" role="status">
+                    The link is on its way to <strong>{email}</strong>. <StillNothing />
+                </p>
+            )}
+            {error && <div className="dialog-error" role="alert">{error}</div>}
+            <div className="dialog-actions">
+                <button type="button" className="dialog-btn-secondary" onClick={onCancel} disabled={busy}>
+                    {sent ? 'Close' : 'Cancel'}
+                </button>
+                {!sent && (
+                    <button type="button" className="dialog-btn-primary" onClick={() => void onSend()} disabled={busy}>
+                        Email me the link
+                    </button>
+                )}
+            </div>
+        </div>
     );
 }

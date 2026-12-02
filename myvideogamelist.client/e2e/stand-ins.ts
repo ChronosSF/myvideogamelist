@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import {
     createServer,
     request,
@@ -12,8 +13,8 @@ import type { BrowserContext } from '@playwright/test';
 /**
  * What surrounds the stack under test: the two things a runner cannot have, stood in for. In front of
  * the two processes, what routes between them when deployed, the distribution and the balancer behind
- * it; behind the API, IGDB, and Cloudflare's siteverify for the sign-up's check (ADR 0092), on the same
- * port. Both run in the test runner's own process as its global setup, which
+ * it; behind the API, IGDB, Cloudflare's siteverify for the sign-up's check (ADR 0092), and Google's three
+ * addresses for signing in with it (ADR 0113), on the same port. Both run in the test runner's own process as its global setup, which
  * Playwright starts once the two servers are answering and stops before it stops them. The API and the
  * SSR server are processes of their own, as they are deployed (ADR 0060). The Lighthouse audit runs
  * the same two on ports of its own, with an IGDB that knows real games (`lighthouse/harness.ts`, ADR
@@ -196,6 +197,100 @@ function gamesLookedUp(query: string): object[] {
 /** Where the API is told siteverify is, on the IGDB stand-in's port. */
 export const TURNSTILE_SITEVERIFY = '/turnstile/v0/siteverify';
 
+/**
+ * Google, as far as a run signs in with it (ADR 0113): a client the API is given, and Google's three addresses
+ * on the IGDB stand-in's port, which the API accepts in Development and on a loopback address only. The page
+ * a person consents on is the authorization address, which sends the browser straight back with a code for
+ * whoever a test named last, at `GOOGLE.next`.
+ */
+export const GOOGLE = {
+    clientId: 'smoke-test-google',
+    clientSecret: 'smoke-test-google-secret',
+    authorization: '/google/authorize',
+    token: '/google/token',
+    userInformation: '/google/userinfo',
+    /** Where a test names the next person to sign in: `{ sub, email }`, posted by the test itself. */
+    next: '/google/next',
+} as const;
+
+/** A person with a Google account, as its userinfo describes them. */
+interface GooglePerson {
+    sub: string;
+    email: string;
+}
+
+/** The stand-in's state: who signs in next, and each code and token it issued, with what they were issued for. */
+const google = {
+    next: null as GooglePerson | null,
+    codes: new Map<string, { person: GooglePerson; redirectUri: string; challenge: string }>(),
+    tokens: new Map<string, GooglePerson>(),
+};
+
+/**
+ * Google's three addresses, checked as Google checks them: the client, a redirect address the same at both
+ * ends, and the code verifier against the challenge (PKCE, S256), so that an API that sent the wrong address
+ * or no verifier fails the run.
+ */
+function answerAsGoogle(asked: IncomingMessage, reply: ServerResponse, path: string, body: string): boolean {
+    const url = new URL(path, 'http://stand-in');
+    const refuse = (status: number, error: string) => {
+        console.warn(`[Google stand-in] ${asked.method} ${url.pathname}: ${status} ${error}`);
+        json(reply, status, { error });
+        return true;
+    };
+
+    if (asked.method === 'POST' && url.pathname === GOOGLE.next) {
+        google.next = JSON.parse(body) as GooglePerson;
+        reply.writeHead(204).end();
+        return true;
+    }
+
+    if (asked.method === 'GET' && url.pathname === GOOGLE.authorization) {
+        const query = url.searchParams;
+        const redirectUri = query.get('redirect_uri');
+        if (query.get('client_id') !== GOOGLE.clientId || redirectUri === null || google.next === null
+            || query.get('code_challenge_method') !== 'S256' || query.get('code_challenge') === null) {
+            return refuse(400, 'invalid_request');
+        }
+
+        const code = randomUUID();
+        google.codes.set(code, { person: google.next, redirectUri, challenge: query.get('code_challenge')! });
+        const back = new URL(redirectUri);
+        back.searchParams.set('code', code);
+        back.searchParams.set('state', query.get('state') ?? '');
+        reply.writeHead(302, { Location: back.toString() }).end();
+        return true;
+    }
+
+    if (asked.method === 'POST' && url.pathname === GOOGLE.token) {
+        const form = new URLSearchParams(body);
+        const issued = google.codes.get(form.get('code') ?? '');
+        const verifier = form.get('code_verifier') ?? '';
+        if (issued === undefined
+            || form.get('client_id') !== GOOGLE.clientId
+            || form.get('client_secret') !== GOOGLE.clientSecret
+            || form.get('redirect_uri') !== issued.redirectUri
+            || createHash('sha256').update(verifier).digest('base64url') !== issued.challenge) {
+            return refuse(400, 'invalid_grant');
+        }
+
+        google.codes.delete(form.get('code')!);
+        const token = randomUUID();
+        google.tokens.set(token, issued.person);
+        json(reply, 200, { access_token: token, token_type: 'Bearer', expires_in: 3599, scope: 'openid email' });
+        return true;
+    }
+
+    if (asked.method === 'GET' && url.pathname === GOOGLE.userInformation) {
+        const person = google.tokens.get(asked.headers.authorization?.replace(/^Bearer /, '') ?? '');
+        if (person === undefined) return refuse(401, 'invalid_token');
+        json(reply, 200, { sub: person.sub, email: person.email, email_verified: true });
+        return true;
+    }
+
+    return false;
+}
+
 /** What a stand-in for IGDB answers a query with, given the endpoint it was sent to. */
 export type IgdbAnswer = (endpoint: string, query: string) => unknown[];
 
@@ -212,6 +307,8 @@ async function answerAsIgdb(asked: IncomingMessage, reply: ServerResponse, answe
         console.warn(`[IGDB stand-in] ${asked.method} ${path}: ${status} ${message}`);
         json(reply, status, { message });
     };
+
+    if (path.startsWith('/google/') && answerAsGoogle(asked, reply, path, body)) return;
 
     // Cloudflare's siteverify, in the shapes it answered live for its test secrets (ADR 0092).
     if (asked.method === 'POST' && path === TURNSTILE_SITEVERIFY) {

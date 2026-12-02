@@ -1,0 +1,68 @@
+@reference "../index.css";
+
+.provider-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    margin-bottom: 1.25rem;
+}
+
+/* A provider's button in its owner's colours, which its guidelines fix: they are tokens of their own in
+   theme.css, never worked out from the reader's palette (ADR 0113). */
+.provider-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* Google's spacing: 12px before the mark, 10px after it, 12px after the words. */
+    gap: 10px;
+    min-height: 2.75rem;
+    padding: 0 12px;
+    border-radius: var(--radius-lg);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    text-decoration: none;
+    transition: filter 0.15s;
+}
+
+.provider-button:hover {
+    filter: brightness(1.15);
+}
+
+.provider-button:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+}
+
+.provider-button[data-provider='google'] {
+    background: var(--color-google-fill);
+    border: 1px solid var(--color-google-stroke);
+    color: var(--color-google-text);
+}
+
+/* The provider's mark, unchanged, at the size Google's own samples draw it. */
+.provider-mark {
+    display: block;
+    width: 20px;
+    height: 20px;
+    flex: none;
+}
+
+/* "or", between the providers and the form, on a hairline. */
+.provider-or {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+    color: var(--color-fg-faint);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.provider-or::before,
+.provider-or::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--color-line);
+}

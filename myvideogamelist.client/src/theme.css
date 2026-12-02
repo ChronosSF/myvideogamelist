@@ -150,6 +150,14 @@
     --color-logo-badge: var(--color-brand-lime);  /* The mark's "done" badge */
     --color-logo-tick: var(--color-brand-navy);   /* The tick on the badge */
     --color-logo-word: var(--color-brand-lime);   /* "List" in the wordmark */
+
+    /* ── A provider's sign-in button: its owner's colours, the same in every palette (ADR 0113) ── */
+
+    /* Google's dark theme, which its branding guidelines fix for a button on a dark page. Its colour "G" is
+       its own file, drawn on this fill as Google's own dark samples draw it, and is never one of these. */
+    --color-google-fill: #131314;
+    --color-google-stroke: #8e918f;
+    --color-google-text: #e3e3e3;
 }
 
 /*

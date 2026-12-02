@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Xml.Linq;
+using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
@@ -14,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyVideoGameList.Server.Data;
 using MyVideoGameList.Server.DTOs;
@@ -77,6 +79,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Cloudflare's check on a sign-up, judged by the token a test sends (ADR 0092).</summary>
     public JudgingTurnstile Turnstile { get; } = new();
 
+    public StandInGoogle Google { get; } = new();
+
+    /// <summary>Every line the host logs at the levels its configuration lets through, from every category.</summary>
+    public RecordingLogs Logs { get; } = new();
+
     /// <summary>This class's own database, for seeding and reading behind the API's back.</summary>
     public string ConnectionString { get; private set; } = "";
 
@@ -128,6 +135,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // RecordingEmail, so nothing is ever written there.
         builder.UseSetting("Email:OutboxPath", Path.Combine(Path.GetTempPath(), "mvgl-integration-outbox"));
 
+        // Google offered, with keys of the stand-in's, whose back channel is replaced below (ADR 0113).
+        builder.UseSetting("Authentication:Google:ClientId", StandInGoogle.ClientId);
+        builder.UseSetting("Authentication:Google:ClientSecret", StandInGoogle.ClientSecret);
+
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IIgdbService>();
@@ -143,6 +154,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // ask Cloudflare over the network. Replaced, so that the token a test sends is the verdict.
             services.RemoveAll<ITurnstile>();
             services.AddSingleton<ITurnstile>(Turnstile);
+
+            // Google's token exchange and userinfo, answered here rather than by Google. Configure runs before
+            // the framework's post-configuration, which builds the back channel's client from this handler.
+            services.Configure<GoogleOptions>(GoogleDefaults.AuthenticationScheme, options => options.BackchannelHttpHandler = Google);
+
+            services.AddSingleton<ILoggerProvider>(Logs);
 
             // A closed registration, which the container prefers to the open one Options makes.
             services.AddSingleton<IOptionsMonitor<AdminOptions>>(Admins);
@@ -179,13 +196,19 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// A browser with its own cookie jar and its own address, which sends the write guard's header
     /// the way <c>apiFetch</c> does (ADR 0033).
     /// </summary>
-    public HttpClient CreateBrowser()
+    public HttpClient CreateBrowser() => CreateBrowser(this);
+
+    /// <summary>
+    /// The same browser, on a variant of this host that <see cref="WebApplicationFactory{TEntryPoint}.WithWebHostBuilder"/>
+    /// made: the same database and stand-ins, with something of the test's own put in.
+    /// </summary>
+    public HttpClient CreateBrowser(WebApplicationFactory<Program> host)
     {
         var address = Interlocked.Increment(ref addresses);
 
         // HTTPS because the sign-in cookie is Secure, and a cookie jar sends a Secure cookie over
         // HTTPS only. No redirects followed, so a test sees exactly what the API answered.
-        var browser = CreateDefaultClient(
+        var browser = host.CreateDefaultClient(
             new Uri("https://localhost"),
             new CookieContainerHandler(),
             new BrowserHeaders(new IPAddress([10, 0, (byte)(address >> 8), (byte)address])));

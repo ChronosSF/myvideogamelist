@@ -6,6 +6,11 @@
     background: rgba(0, 0, 0, 0.6);
     display: flex;
     align-items: center;
+    /* A panel taller than the screen, as sign-up's is on a short one once a provider's button is drawn over its
+       form, starts at the top and scrolls, rather than being centred past the top where nothing reaches it.
+       Browsers without `safe` keep the line above. */
+    align-items: safe center;
+    overflow-y: auto;
     justify-content: center;
     z-index: 100;
     padding: 1rem;
@@ -226,6 +231,14 @@ html:has(.dialog-modal[open]) {
 .dialog-btn-primary:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+}
+
+/* Beside Cancel in a row of actions, the size of the buttons it sits with, rather than a form's full width. */
+.dialog-actions .dialog-btn-primary {
+    width: auto;
+    margin-bottom: 0;
+    padding: 0.5625rem 1rem;
+    font-size: 0.875rem;
 }
 
 .dialog-footer {

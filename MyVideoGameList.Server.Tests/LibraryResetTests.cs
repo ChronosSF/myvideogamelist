@@ -70,13 +70,14 @@ public class LibraryResetTests
     private const string UserId = "alice-id";
 
     private static (UserController Controller, ILibraryResetService Reset, UserManager<ApplicationUser> Users)
-        StartOverController(string correctPassword, bool lockedOut = false)
+        StartOverController(string correctPassword, bool lockedOut = false, bool hasPassword = true)
     {
         var account = new ApplicationUser { Id = UserId, UserName = "alice" };
         var users = Substitute.For<UserManager<ApplicationUser>>(
             Substitute.For<IUserStore<ApplicationUser>>(), null, null, null, null, null, null, null, null);
         users.GetUserAsync(Arg.Any<ClaimsPrincipal>()).Returns(account);
         users.IsLockedOutAsync(account).Returns(lockedOut);
+        users.HasPasswordAsync(account).Returns(hasPassword);
         users.CheckPasswordAsync(account, Arg.Any<string>())
             .Returns(call => call.ArgAt<string>(1) == correctPassword);
 
@@ -120,6 +121,20 @@ public class LibraryResetTests
 
         Assert.IsType<UnauthorizedObjectResult>(result.Result);
         await users.DidNotReceiveWithAnyArgs().CheckPasswordAsync(default!, default!);
+        await reset.DidNotReceiveWithAnyArgs().StartOverAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task StartOver_OnAnAccountWithNoPassword_SaysSoAndCountsNothing()
+    {
+        // Made through a provider: there is no password to type, nor to guess (ADR 0113 §5).
+        var (controller, reset, users) = StartOverController(correctPassword: "right", hasPassword: false);
+
+        var result = await controller.StartOver(new PasswordConfirmationDto("anything"), CancellationToken.None);
+
+        Assert.IsType<ConflictObjectResult>(result.Result);
+        await users.DidNotReceiveWithAnyArgs().CheckPasswordAsync(default!, default!);
+        await users.DidNotReceiveWithAnyArgs().AccessFailedAsync(default!);
         await reset.DidNotReceiveWithAnyArgs().StartOverAsync(default!, default);
     }
 

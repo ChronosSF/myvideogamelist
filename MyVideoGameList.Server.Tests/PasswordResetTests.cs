@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using MyVideoGameList.Server.Data;
 using MyVideoGameList.Server.Models;
 using MyVideoGameList.Server.Security;
 using MyVideoGameList.Server.Services;
@@ -44,7 +47,16 @@ public class PasswordResetTests
     /// <summary>The pace, one per test as the application has one.</summary>
     private static EmailPace Pace(IMemoryCache cache) => new(cache, NullLogger<EmailPace>.Instance);
 
-    private PasswordReset Reset(EmailPace pace) => new(users, Emails(), pace, clock);
+    /// <summary>
+    /// The context the reset's transaction is opened on. In memory, which has no transactions and is told so is
+    /// meant: what the transaction holds together is the integration suite's to show, over PostgreSQL.
+    /// </summary>
+    private static ApplicationDbContext Database() => new(new DbContextOptionsBuilder<ApplicationDbContext>()
+        .UseInMemoryDatabase($"reset-{Guid.NewGuid():N}")
+        .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+        .Options);
+
+    private PasswordReset Reset(EmailPace pace) => new(users, Database(), Emails(), pace, clock);
 
     [Fact]
     public async Task SendAsync_WithinThePace_SendsNothingMore()
@@ -192,6 +204,44 @@ public class PasswordResetTests
         Assert.False(account.EmailConfirmed);
         Assert.Equal(5, account.AccessFailedCount);
         Assert.Equal(lockedUntil, account.LockoutEnd);
+        Assert.Null(account.SessionsEndedAt);
+    }
+
+    [Fact]
+    public async Task ResetAsync_TakesEveryProviderOff()
+    {
+        var account = NewAccount();
+        users.ResetPasswordAsync(account, "token", "new-password-1").Returns(IdentityResult.Success);
+        users.GetLoginsAsync(account).Returns([new UserLoginInfo("Google", "g-1", "Google"), new UserLoginInfo("Google", "g-2", "Google")]);
+        users.RemoveLoginAsync(account, Arg.Any<string>(), Arg.Any<string>()).Returns(IdentityResult.Success);
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var result = await Reset(Pace(cache)).ResetAsync(account, "token", "new-password-1");
+
+        Assert.True(result.Succeeded);
+        await users.Received(1).RemoveLoginAsync(account, "Google", "g-1");
+        await users.Received(1).RemoveLoginAsync(account, "Google", "g-2");
+    }
+
+    [Fact]
+    public async Task ResetAsync_AProviderThatCannotBeTakenOff_FailsTheWholeReset_AndPutsTheAccountBack()
+    {
+        // A reset that left a link standing would undo what it takes the links off for (ADR 0113 §5). The
+        // transaction rolls the reset back with it, which is PostgreSQL's to show; this is the answer, and the
+        // account as the request still holds it.
+        var account = NewAccount();
+        account.AccessFailedCount = 2;
+        users.ResetPasswordAsync(account, "token", "new-password-1").Returns(IdentityResult.Success);
+        users.GetLoginsAsync(account).Returns([new UserLoginInfo("Google", "g-1", "Google")]);
+        var raced = IdentityResult.Failed(new IdentityErrorDescriber().ConcurrencyFailure());
+        users.RemoveLoginAsync(account, "Google", "g-1").Returns(raced);
+
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var result = await Reset(Pace(cache)).ResetAsync(account, "token", "new-password-1");
+
+        Assert.Same(raced, result);
+        Assert.False(account.EmailConfirmed);
+        Assert.Equal(2, account.AccessFailedCount);
         Assert.Null(account.SessionsEndedAt);
     }
 

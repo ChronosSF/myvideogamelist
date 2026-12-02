@@ -5,6 +5,7 @@ import { AccountIdentityCard } from '@/components/AccountIdentityCard';
 import { ListNamesCard } from '@/components/ListNamesCard';
 import { LookCard } from '@/components/LookCard';
 import { ProfileDetailsCard } from '@/components/ProfileDetailsCard';
+import { SignInMethodsCard } from '@/components/SignInMethodsCard';
 import { TagsCard } from '@/components/TagsCard';
 import { useStartOver } from '@/hooks/useStartOver';
 import { PRIVATE_NO_STORE } from '@/lib/cache';
@@ -81,6 +82,12 @@ export default function UserSettingsPage() {
                         {/* Beside it, because the two answer the same question from opposite sides: what we
                             know you by, and what everybody else does — and whether anybody reads it. */}
                         <AccountIdentityCard user={user} />
+                    </div>
+
+                    {/* How the account signs in: nothing here until a provider is offered or the account has no
+                        password (ADR 0113). Keyed by the account, as the cards below are. */}
+                    <div className="user-settings-narrow mt-6">
+                        <SignInMethodsCard key={user.id} user={user} />
                     </div>
 
                     {/* aria-disabled rather than disabled while the request is out, so the button keeps its

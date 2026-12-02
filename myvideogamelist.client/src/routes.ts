@@ -30,6 +30,10 @@ export default [
     // Where the link in a password reset email leads, built the same way (ADR 0090).
     route('reset-password', 'pages/ResetPasswordPage.tsx'),
 
+    // Where a sign-in through a provider ends when it needs the reader: a name for a new account, or a
+    // password to link one. A failure's word follows the `#`, which no request carries (ADR 0113).
+    route('continue-sign-in', 'pages/ContinueSignInPage.tsx'),
+
     // What is coming for the user's games, a month at a time. The month is a query parameter rather
     // than a path segment, so that `/calendar` is always the month it opens on.
     route('calendar', 'pages/CalendarPage.tsx'),
