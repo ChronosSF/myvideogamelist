@@ -80,8 +80,9 @@ export default function ResetPasswordPage() {
         body = (
             <div className="space-y-5" role="status">
                 <p className="text-fg-soft leading-relaxed">
-                    Your password is changed, and you are signed out everywhere you were signed in. Sign in with
-                    the new one.
+                    Your password is changed, and you are signed out everywhere you were signed in. Any service you
+                    signed in with, such as Google, is taken off until you next sign in with it. Sign in with the
+                    new one.
                 </p>
                 <button type="button" className="btn-primary px-5 py-2.5" onClick={() => authDialog.open('login')}>
                     Sign in

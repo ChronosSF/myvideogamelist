@@ -201,7 +201,7 @@ function stepView(pending: ExternalPending, onMoved: (message: string) => void):
             body: (
                 <Leave>
                     The account using <strong className="text-fg">{email}</strong> is linked to a different{' '}
-                    {provider} account. Sign in with that one, or with your password.
+                    {provider} account. Sign in with that one, or another way you sign in to it.
                 </Leave>
             ),
         }),

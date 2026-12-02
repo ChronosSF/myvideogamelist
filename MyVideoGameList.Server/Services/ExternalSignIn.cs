@@ -223,7 +223,15 @@ public sealed class ExternalSignIn(
 
             case ExternalStep.Link:
                 if (!(await users.AddLoginAsync(resolution.Account!, answer.Login)).Succeeded)
-                    return ExternalSignInPage.Failed(ExternalSignInFailure.Failed);
+                {
+                    // Another tab linked it, or a reset changed the account, between the read and the write: the
+                    // answer is decided again, as the two steps the reader answers decide it. Linked to this same
+                    // account now, the sign-in finishes; anything else is the page's to ask about.
+                    var now = await ResolveAsync(answer);
+                    if (now.Step != ExternalStep.SignIn || now.Account!.Id != resolution.Account!.Id)
+                        return ExternalSignInPage.Path;
+                }
+
                 await FinishAsync(answer, resolution.Account!, "linked by its address, and signed in");
                 return answer.ReturnUrl;
 

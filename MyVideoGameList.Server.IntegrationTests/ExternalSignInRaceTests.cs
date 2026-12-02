@@ -202,6 +202,31 @@ public class ExternalSignInRaceTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task ALinkByItsAddress_OvertakenByTheSameLink_SignsIntoThatAccount()
+    {
+        var (host, tab) = Racing();
+        await using var _ = host;
+
+        var userName = Browsers.NewUserName("race_gmail");
+        var email = $"{userName}@gmail.com";
+        var userId = await ConfirmedAccountAsync(email, userName);
+
+        using var browser = api.CreateBrowser(host);
+        var (person, code) = api.Google.Register(email);
+
+        // Another tab's callback linked the same Google account to the same account a moment earlier.
+        tab.Arm(async services =>
+        {
+            var users = services.GetRequiredService<UserManager<ApplicationUser>>();
+            var same = await users.FindByIdAsync(userId) ?? throw new InvalidOperationException("No account.");
+            Assert.True((await users.AddLoginAsync(same, new UserLoginInfo("Google", person.Sub, "Google"))).Succeeded);
+        });
+
+        Assert.Equal("/lists", await GoogleAsync(browser, code));
+        Assert.Equal(userId, (await browser.GetJsonAsync<UserProfileDto>("/api/auth/me")).Id);
+    }
+
+    [Fact]
     public async Task TheChallenge_IsNeverStored()
     {
         using var browser = api.CreateBrowser();
