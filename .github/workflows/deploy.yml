@@ -42,10 +42,12 @@ on:
         required: true
         type: string
 
-# The caller grants these two, and a called workflow can ask for no more than it was granted.
+# The caller grants these, and a called workflow can ask for no more than it was granted. The pull
+# requests are read once a release is out, for what it tells players (ADR 0115).
 permissions:
   id-token: write
   contents: read
+  pull-requests: read
 
 jobs:
   deploy:
@@ -261,6 +263,27 @@ jobs:
               exit 1 ;;
           esac
 
+      # The commit the site runs before this release, which the announcement at the end starts from: what
+      # was merged after it, up to this run's commit, is what players are told about (ADR 0115). Read as
+      # the smoke test reads it, with the pair where the door asks for one, and never a reason to stop a
+      # release: a site that does not answer is a release nobody announces.
+      - name: What does the site run now?
+        id: before
+        if: env.AWAKE == 'true' && steps.app.outputs.present == 'true'
+        continue-on-error: true
+        env:
+          # As the smoke test's, and for its reasons.
+          BASIC_AUTH: ${{ inputs.environment == 'prod' && secrets.PROD_BASIC_AUTH || inputs.environment == 'dev' && secrets.DEV_BASIC_AUTH || '' }}
+        run: |
+          set -uo pipefail
+          output() { aws cloudformation describe-stacks --stack-name "Mvgl-$ENV_NAME-App" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          SITE=$(output SiteUrl)
+          CREDENTIALS=()
+          if [ "$(output BasicAuth)" = on ] && [ -n "$BASIC_AUTH" ]; then CREDENTIALS=(-u "$BASIC_AUTH"); fi
+          SHA=$(curl -sS --max-time 15 ${CREDENTIALS[@]+"${CREDENTIALS[@]}"} "$SITE/api/version" | jq -r '.sha // empty' 2>/dev/null || true)
+          echo "$SITE/api/version: ${SHA:-no sha}"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
       - name: Deploy the application stack
         if: env.AWAKE == 'true' && steps.app.outputs.present == 'true'
         working-directory: infra
@@ -290,7 +313,7 @@ jobs:
       # Then the whole chain, through the distribution. Behind basic auth, every path without the pair
       # is a 401, which proves the function is on the door; with it, /readyz is the API answering
       # through CloudFront, the balancer and its origin-verify rule, and / is the SSR server doing
-      # the same. The pair is the one secret the workflow holds (ADR 0046), and the checks that need
+      # the same. The pair is the workflow's secret for this (ADR 0046), and the checks that need
       # it are skipped with a warning until it is set on the environment. Deployed open (ADR 0101),
       # the same three paths answer 200 to nobody in particular, and the pair is not sent. Last, both
       # processes have to say they are the commit this run built: /version is the SSR server's and
@@ -379,3 +402,20 @@ jobs:
               exit 1
             fi
           done
+
+      # The release is out, and is this run's commit. What it brought players goes to the Discord server:
+      # the `## Changelog` section of each pull request it carries that has the `changelog` label, posted
+      # by scripts/changelog.mjs (ADR 0115). The webhook is the environment's own secret, named outright
+      # for the pair's reasons above, and an environment without one posts nothing, which is how the
+      # environment players are not on stays quiet. Nothing here fails a release that is already out: the
+      # script warns and puts the text in the run's summary, and continue-on-error keeps a fault in the
+      # script itself from painting a good release red.
+      - name: Announce the release
+        if: env.AWAKE == 'true' && steps.app.outputs.present == 'true'
+        continue-on-error: true
+        env:
+          FROM: ${{ steps.before.outputs.sha }}
+          TO: ${{ steps.release.outputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK: ${{ inputs.environment == 'prod' && secrets.PROD_CHANGELOG_WEBHOOK || inputs.environment == 'dev' && secrets.DEV_CHANGELOG_WEBHOOK || '' }}
+        run: node scripts/changelog.mjs --from "$FROM" --to "$TO"

@@ -497,11 +497,37 @@ The `dev` environment holds four variables, none secret: `AWS_ROLE_ARN`, `AWS_RE
 as `user:password`, which only Deploy dev's smoke test reads; until it is set the authenticated checks are
 skipped with a warning. The environment admits deployments from `master` only.
 `scripts/dev-env.mjs park` and `resume` set the gate; nothing else should. The `prod` environment
-holds the same three AWS variables, `PROD_DEPLOY_ENABLED` and `PROD_BASIC_AUTH`. Each caller passes
+holds the same three AWS variables, `PROD_DEPLOY_ENABLED` and `PROD_BASIC_AUTH`. Either may also hold
+a changelog webhook ([The changelog on Discord](#the-changelog-on-discord)). Each caller passes
 its secrets with `secrets: inherit`, because a called workflow's job gets its environment's secret
 only when the caller passes it, and one that was not passed is empty there with no error. `deploy.yml`
-names both secrets outright and takes the one for its environment: read by a name the caller passed,
+names every secret outright and takes the one for its environment: read by a name the caller passed,
 as `secrets[...]`, it would have the runner handed every secret the job can read (ADR 0103 §6).
+
+### The changelog on Discord
+
+Once a release passes its smoke test, the last step posts what it brought players to the Discord
+server: the `## Changelog` section of each pull request it carries that has the `changelog` label, from
+the commit the site ran before it (ADR 0115). It posts only where the environment holds a webhook, so
+the webhook goes on the environment players are on: dev's during the open test, production's from
+launch.
+
+1. In Discord, in `#announcements`' settings, **Integrations**, then **Webhooks**, make a webhook,
+   named and pictured as the posts should be, and copy its address. It is a credential: whoever holds
+   it can post in that channel.
+2. Set it on the environment, pasting the address when asked:
+
+   ```bash
+   gh secret set DEV_CHANGELOG_WEBHOOK --env dev
+   ```
+
+3. **At launch**, `PROD_CHANGELOG_WEBHOOK` on `prod` the same way, and `gh secret delete
+   DEV_CHANGELOG_WEBHOOK --env dev`, unless dev's releases should still be posted somewhere.
+
+To see a release's post before it is made, or to try it on a webhook in a private channel, run
+`scripts/changelog.mjs` by hand: its header says how, and without `DISCORD_WEBHOOK` it only prints. A
+release whose post failed leaves a warning in its run, and the text in the run's summary to post by
+hand.
 
 ## Who the admin is
 

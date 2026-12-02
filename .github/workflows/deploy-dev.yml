@@ -10,10 +10,12 @@ on:
   workflow_dispatch:
 
 # What the deploy needs, granted here because a called workflow can ask for no more than its caller
-# has: a token GitHub signs, which AWS exchanges for the deploy role, and the repository to read.
+# has: a token GitHub signs, which AWS exchanges for the deploy role, the repository to read, and its
+# pull requests, for what a release tells players (ADR 0115).
 permissions:
   id-token: write
   contents: read
+  pull-requests: read
 
 # Two deploys never interleave: a run dispatched while another runs waits for it. One dispatched
 # while a second waits replaces it, which loses nothing, since each builds master as it is when it
@@ -31,6 +33,6 @@ jobs:
     # A called workflow's job gets its environment's secret only when the caller passes it, and an
     # environment's secret that was not passed is an empty string there, with no error. This workflow
     # has no secret of its own, and the repository none, so what is inherited is nothing; what it does
-    # is let the job that declares the environment read that one secret, DEV_BASIC_AUTH, which
-    # deploy.yml names.
+    # is let the job that declares the environment read its secrets, DEV_BASIC_AUTH and
+    # DEV_CHANGELOG_WEBHOOK, which deploy.yml names.
     secrets: inherit
