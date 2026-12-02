@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ProviderButtons } from '@/components/ProviderButtons';
 
 function answer(providers: unknown, ok = true) {
@@ -28,6 +28,33 @@ describe('ProviderButtons', () => {
         expect(google.querySelector('img')).toHaveAttribute('alt', '');
         expect(screen.getByRole('separator', { name: 'or' })).toBeInTheDocument();
         expect(fetchMock).toHaveBeenCalledWith('/api/auth/providers', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    });
+
+    it('comes back to the page the reader is on when pressed, though it moved while the dialog was open', async () => {
+        answer([{ id: 'google', name: 'Google' }]);
+        render(<ProviderButtons />);
+        const google = await screen.findByRole('link', { name: 'Continue with Google' });
+
+        // A navigation of the router's own, which raises no event, while the dialog stays open.
+        window.history.pushState(null, '', '/lists?list=finished');
+        // The browser would follow the link once the press is handled; jsdom cannot, so it is stopped there.
+        const stop = (event: Event) => event.preventDefault();
+        document.addEventListener('click', stop);
+        fireEvent.click(google);
+        document.removeEventListener('click', stop);
+
+        expect(google).toHaveAttribute('href', '/api/auth/external/google?returnUrl=%2Flists%3Flist%3Dfinished&remember=false');
+    });
+
+    it('follows the browser back, which a dialog left open can outlive', async () => {
+        answer([{ id: 'google', name: 'Google' }]);
+        render(<ProviderButtons />);
+        const google = await screen.findByRole('link', { name: 'Continue with Google' });
+
+        window.history.pushState(null, '', '/news');
+        act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+
+        expect(google).toHaveAttribute('href', '/api/auth/external/google?returnUrl=%2Fnews&remember=false');
     });
 
     it('draws nothing where none is offered', async () => {

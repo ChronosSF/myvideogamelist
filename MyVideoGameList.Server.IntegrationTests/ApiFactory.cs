@@ -203,13 +203,19 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// A browser with its own cookie jar and its own address, which sends the write guard's header
     /// the way <c>apiFetch</c> does (ADR 0033).
     /// </summary>
-    public HttpClient CreateBrowser()
+    public HttpClient CreateBrowser() => CreateBrowser(this);
+
+    /// <summary>
+    /// The same browser, on a variant of this host that <see cref="WebApplicationFactory{TEntryPoint}.WithWebHostBuilder"/>
+    /// made: the same database and stand-ins, with something of the test's own put in.
+    /// </summary>
+    public HttpClient CreateBrowser(WebApplicationFactory<Program> host)
     {
         var address = Interlocked.Increment(ref addresses);
 
         // HTTPS because the sign-in cookie is Secure, and a cookie jar sends a Secure cookie over
         // HTTPS only. No redirects followed, so a test sees exactly what the API answered.
-        var browser = CreateDefaultClient(
+        var browser = host.CreateDefaultClient(
             new Uri("https://localhost"),
             new CookieContainerHandler(),
             new BrowserHeaders(new IPAddress([10, 0, (byte)(address >> 8), (byte)address])));

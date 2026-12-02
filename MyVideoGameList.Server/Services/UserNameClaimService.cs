@@ -52,7 +52,25 @@ public class UserNameClaimService(UserManager<ApplicationUser> userManager, Appl
     /// nobody else can then claim. A link the provider's account already has elsewhere refuses the second
     /// write, and the first is rolled back with it (ADR 0113 §3).
     /// </remarks>
-    public Task<IdentityResult> RegisterWithLoginAsync(ApplicationUser user, UserLoginInfo login) =>
+    public async Task<IdentityResult> RegisterWithLoginAsync(ApplicationUser user, UserLoginInfo login)
+    {
+        try
+        {
+            return await ClaimLinkedAsync(user, login);
+        }
+        catch (DbUpdateException)
+        {
+            // Identity reads before it writes the link, so a link committed first is its ordinary refusal; one
+            // committed while this transaction waited on it is the primary key's, as an exception. Confirmed by
+            // reading again, after the rollback, as the name's race is, and rethrown when it was not this race.
+            // What this request's context still tracks of the account it did not write is cleared first.
+            db.ChangeTracker.Clear();
+            if (await userManager.FindByLoginAsync(login.LoginProvider, login.ProviderKey) is null) throw;
+            return IdentityResult.Failed(userManager.ErrorDescriber.LoginAlreadyAssociated());
+        }
+    }
+
+    private Task<IdentityResult> ClaimLinkedAsync(ApplicationUser user, UserLoginInfo login) =>
         ClaimAsync(user, () => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync();
