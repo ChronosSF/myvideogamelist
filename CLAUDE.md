@@ -559,8 +559,8 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   the address the provider is given is `Email:SiteUrl`'s origin, put in by two overrides on the handler
   (`GoogleSignInHandler`): the framework's own is built from the request, which the dev server forwards
   over plain HTTP. What an answer may do is `ExternalSignInRules.Decide`, over two claims each provider's
-  registration sets and nothing else: *vouched* (Google's `email_verified`) and *authoritative* (an
-  `@gmail.com` address or a Workspace `hd`, Google's own rule). **Never link to, or confirm, an unconfirmed
+  registration sets and nothing else: *vouched* (Google's `email_verified`; Discord's `verified`) and
+  *authoritative* (an `@gmail.com` address or a Workspace `hd`, Google's own rule; never Discord). **Never link to, or confirm, an unconfirmed
   account by a provider**: whoever chose its password never proved the address, and the reset link is how
   its owner claims it. A vouched address that is not authoritative links only on the account's password,
   counted towards the lockout. A new account still chooses its name, through
@@ -570,7 +570,10 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   not be able to. The keys are SecureString parameters under `/mvgl/<env>/sign-in`, which the API reads as it
   starts (`SignInParameters`): absent is a provider not offered, while a mistyped name or half a pair stops
   the host. A password reset takes every provider off, since the inbox is what owns an account. No log line
-  holds an address or a provider's id. See `docs/decisions/0113-*`.
+  holds an address or a provider's id. **An address that came from Discord is mailed only about its account,
+  and only when its owner asks** (Discord's Developer Policy, rule 7): never add mail that goes out unprompted
+  without an opt-in. Discord's handler is the framework's generic one at API v10, with Discord's User-Agent and
+  its issuer checked. See `docs/decisions/0113-*` and `0114-*`.
 
 - **The rate limiter is narrow on purpose, and the lockout says nothing.** Ten attempts per address
   per five minutes on login, register, the confirmation's resend, the password reset's request and a

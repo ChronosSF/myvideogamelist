@@ -4,7 +4,8 @@
 [#111](https://github.com/ChronosSF/myvideogamelist/issues/111)). Proved in a deployed environment only once the
 owner has registered a Google client and set its pair (`infra/README.md`, "Signing in with Google"). Facebook
 ([#428](https://github.com/ChronosSF/myvideogamelist/issues/428)) was dropped on 2026-12-01 at the owner's word,
-and its unused registration and package went with it. Answers the last consequence of [0033](0033-what-the-api-refuses.md) for signing in
+and its unused registration and package went with it. Discord joins on the same machinery in
+[0114](0114-signing-in-with-discord.md), which records what is its own. Answers the last consequence of [0033](0033-what-the-api-refuses.md) for signing in
 with a provider. Extends [0089](0089-an-account-signs-in-once-its-address-is-confirmed.md): an account made
 through a provider is confirmed by it. Extends [0095](0095-start-over-empties-the-library-and-keeps-the-account.md)
 §1 and [0024](0024-the-ownership-contract.md) §7 to an account with no password. Reads its keys unlike
@@ -281,6 +282,6 @@ registration's words.
 
   Both are on [#523](https://github.com/ChronosSF/myvideogamelist/issues/523), with what only the real apps can
   verify.
-- **A second provider says what its answer proves in its own registration**, and nothing after it changes. With
-  Google alone, the step for an account that signs in another way (§3's last row) is never reached: an account
-  with no password is one Google made, and is linked to it.
+- **A second provider says what its answer proves in its own registration**, and nothing after it changes.
+  Discord is that provider ([0114](0114-signing-in-with-discord.md)), and with it the step for an account that
+  signs in another way (§3's last row) is reached.

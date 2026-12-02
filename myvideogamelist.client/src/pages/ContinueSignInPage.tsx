@@ -342,6 +342,7 @@ function ChooseName({ provider, email, onMoved }: { provider: string; email: str
                 />
                 <p id="continue-username-hint" className="dialog-hint">
                     This is how you appear to other people. Your profile stays private until you choose to publish it.
+                    We email this address only about your account, and only when you ask: a link to set a password.
                 </p>
             </div>
             {error && <div className="dialog-error" role="alert">{error}</div>}

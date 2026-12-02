@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -95,6 +96,29 @@ public static class SignInProviderRegistration
     /// <summary>Google's OpenID Connect userinfo endpoint, as its discovery document names it.</summary>
     internal const string GoogleUserInformationEndpoint = "https://openidconnect.googleapis.com/v1/userinfo";
 
+    public static readonly SignInProvider Discord = new("discord", "Discord", "Discord");
+
+    /// <summary>
+    /// Discord's authorization page, as its OAuth2 documentation gives it; the discovery document's
+    /// <c>/api/oauth2/authorize</c> redirects there (ADR 0114 §1).
+    /// </summary>
+    internal const string DiscordAuthorizationEndpoint = "https://discord.com/oauth2/authorize";
+
+    /// <summary>
+    /// Discord's token endpoint at API v10. Unversioned, <c>/api/</c> routes to the default version, which
+    /// Discord's own table marks deprecated (ADR 0114 §1).
+    /// </summary>
+    internal const string DiscordTokenEndpoint = "https://discord.com/api/v10/oauth2/token";
+
+    /// <summary>The signed-in Discord user, at API v10.</summary>
+    internal const string DiscordUserInformationEndpoint = "https://discord.com/api/v10/users/@me";
+
+    /// <summary>
+    /// The User-Agent Discord asks every client of its HTTP API to send, in its own format,
+    /// <c>DiscordBot ($url, $versionNumber)</c>: one without it may be blocked (ADR 0114 §1).
+    /// </summary>
+    internal const string DiscordUserAgent = "DiscordBot (https://myvideogamelist.net, 1.0)";
+
     /// <summary>
     /// Registers every provider whose pair of keys is configured, and the list of them the page asks for.
     /// A deployment with none starts and offers none; half a pair does not start.
@@ -134,6 +158,51 @@ public static class SignInProviderRegistration
                     };
                 });
             on.Add(Google);
+        }
+
+        if (Pair(section, "Discord", "ClientId", "ClientSecret") is var (discordId, discordSecret))
+        {
+            var endpoints = StandInEndpoints(section.GetSection("Discord"), environment);
+            authentication.AddOAuth<OAuthOptions, DiscordSignInHandler>(
+                Discord.Scheme, Discord.DisplayName, options =>
+                {
+                    options.ClientId = discordId;
+                    options.ClientSecret = discordSecret;
+                    options.AuthorizationEndpoint = DiscordAuthorizationEndpoint;
+                    options.TokenEndpoint = DiscordTokenEndpoint;
+                    options.UserInformationEndpoint = DiscordUserInformationEndpoint;
+                    endpoints?.ApplyTo(options);
+                    ConfigureCommon(options, Discord);
+
+                    // The account's id and its address, and whether Discord verified it; nothing about the
+                    // person. `identify` alone gives no address, and `email` gives it with `verified`.
+                    options.Scope.Add("identify");
+                    options.Scope.Add("email");
+
+                    // Off, as Discord's guide to signing in on the web prescribes for a client that keeps a
+                    // secret: it describes PKCE for public clients only, and no page says how it answers a
+                    // challenge beside a secret. State and the correlation cookie bind the callback to the
+                    // browser either way (ADR 0114 §1).
+                    options.UsePkce = false;
+
+                    options.ClaimActions.MapJsonKey(ClaimTypes.NameIdentifier, "id");
+                    options.ClaimActions.MapJsonKey(ClaimTypes.Email, "email");
+
+                    options.Events.OnCreatingTicket = context =>
+                    {
+                        DiscordAddress.Describe(context.User, context.Identity!);
+                        return Task.CompletedTask;
+                    };
+                });
+
+            // After the framework's own post-configuration, which makes the back channel with a User-Agent of
+            // its own: Discord asks for one in its format, and may block a client without it.
+            services.PostConfigure<OAuthOptions>(Discord.Scheme, options =>
+            {
+                options.Backchannel.DefaultRequestHeaders.UserAgent.Clear();
+                options.Backchannel.DefaultRequestHeaders.UserAgent.ParseAdd(DiscordUserAgent);
+            });
+            on.Add(Discord);
         }
 
         services.AddSingleton(new SignInProviders(on));
@@ -283,6 +352,28 @@ internal static class GoogleAddress
 }
 
 /// <summary>
+/// What Discord's answer proves of its address (ADR 0114 §2), from its <c>/users/@me</c>.
+/// </summary>
+/// <remarks>
+/// Discord's user object says, under the <c>email</c> scope, whether the address on the account has been verified.
+/// So a verified address is <see cref="SignInClaims.Vouched"/>, and an address it has not verified, or none, which a
+/// Discord account may have, is nothing. Never <see cref="SignInClaims.Authoritative"/>: Discord is nobody's mail
+/// provider, so an account that already holds the address links only on its password.
+/// </remarks>
+internal static class DiscordAddress
+{
+    /// <summary>The issuer Discord names in every answer it sends back, and in its metadata.</summary>
+    public const string Issuer = "https://discord.com";
+
+    public static void Describe(JsonElement user, ClaimsIdentity identity)
+    {
+        if (string.IsNullOrWhiteSpace(identity.FindFirst(ClaimTypes.Email)?.Value)) return;
+        if (user.TryGetProperty("verified", out var verified) && verified.ValueKind == JsonValueKind.True)
+            identity.AddClaim(new Claim(SignInClaims.Vouched, SignInClaims.Yes));
+    }
+}
+
+/// <summary>
 /// The redirect address a provider is given and sent back to, built from the site's configured origin rather
 /// than from the request.
 /// </summary>
@@ -319,6 +410,64 @@ internal sealed class GoogleSignInHandler(
     protected override Task<OAuthTokenResponse> ExchangeCodeAsync(OAuthCodeExchangeContext context) =>
         base.ExchangeCodeAsync(new OAuthCodeExchangeContext(
             context.Properties, context.Code, SignInRedirect.For(site, Options.CallbackPath)));
+}
+
+/// <summary>
+/// Discord's handler: the framework's generic OAuth handler, which asks Discord's user endpoint for the account,
+/// checks the issuer Discord names in its answer, and sends Discord the site's own redirect address
+/// (<see cref="SignInRedirect"/>). See ADR 0114 §1 for why not the community package.
+/// </summary>
+internal sealed class DiscordSignInHandler(
+    IOptionsMonitor<OAuthOptions> options, ILoggerFactory logger, UrlEncoder encoder, EmailLinks site)
+    : OAuthHandler<OAuthOptions>(options, logger, encoder)
+{
+    /// <summary>
+    /// Refuses a code that does not come with Discord's own name as its issuer, before anything is exchanged.
+    /// </summary>
+    /// <remarks>
+    /// Discord names itself in every answer it sends back, <c>iss=https://discord.com</c> (RFC 9207), and its
+    /// documentation asks a site with more than one provider to refuse an answer whose issuer does not match.
+    /// That stops a code from one provider being presented at another's callback. An answer with no code, a
+    /// refusal or a cancel, exchanges nothing, so it is held to the issuer only where it names one.
+    /// </remarks>
+    protected override Task<HandleRequestResult> HandleRemoteAuthenticateAsync()
+    {
+        var issuer = Request.Query["iss"];
+        var hasCode = !string.IsNullOrEmpty(Request.Query["code"]);
+        if ((hasCode || issuer.Count > 0) && !string.Equals(issuer, DiscordAddress.Issuer, StringComparison.Ordinal))
+            return Task.FromResult(HandleRequestResult.Fail("Discord's answer did not name Discord as its issuer."));
+
+        return base.HandleRemoteAuthenticateAsync();
+    }
+
+    protected override string BuildChallengeUrl(AuthenticationProperties properties, string redirectUri) =>
+        base.BuildChallengeUrl(properties, SignInRedirect.For(site, Options.CallbackPath));
+
+    protected override Task<OAuthTokenResponse> ExchangeCodeAsync(OAuthCodeExchangeContext context) =>
+        base.ExchangeCodeAsync(new OAuthCodeExchangeContext(
+            context.Properties, context.Code, SignInRedirect.For(site, Options.CallbackPath)));
+
+    /// <summary>
+    /// The account, from Discord's user endpoint: the generic handler asks nothing after the token, as Google's
+    /// handler does for Google.
+    /// </summary>
+    protected override async Task<AuthenticationTicket> CreateTicketAsync(
+        ClaimsIdentity identity, AuthenticationProperties properties, OAuthTokenResponse tokens)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, Options.UserInformationEndpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        using var response = await Backchannel.SendAsync(request, Context.RequestAborted);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException($"Discord's user endpoint answered {(int)response.StatusCode}.");
+
+        using var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Context.RequestAborted));
+        var context = new OAuthCreatingTicketContext(
+            new ClaimsPrincipal(identity), properties, Context, Scheme, Options, Backchannel, tokens, payload.RootElement);
+        context.RunClaimActions();
+        await Events.CreatingTicket(context);
+        return new AuthenticationTicket(context.Principal!, context.Properties, Scheme.Name);
+    }
 }
 
 /// <summary>Why a sign-in through a provider ended without one, as the page names it.</summary>
