@@ -103,7 +103,7 @@ public sealed class AccountEmails(
 
                     {links.ResetPassword(user.Id, token)}
 
-                    The link works for {ResetLifetime}, and only once. Setting a password signs you out everywhere you are signed in.
+                    The link works for {ResetLifetime}, and only once. Setting a password signs you out everywhere you are signed in, and takes off any service you sign in with, such as Google, until you next sign in with it.
 
                     If you did not ask, you can ignore this email: your account stays as it is.
 
@@ -120,7 +120,7 @@ public sealed class AccountEmails(
 
                     {links.ResetPassword(user.Id, token)}
 
-                    The link works for {ResetLifetime}, and only once. Setting a new password signs you out everywhere you are signed in.
+                    The link works for {ResetLifetime}, and only once. Setting a new password signs you out everywhere you are signed in, and takes off any service you sign in with, such as Google, until you next sign in with it.
 
                     If you did not ask, you can ignore this email: your password stays as it is.
 

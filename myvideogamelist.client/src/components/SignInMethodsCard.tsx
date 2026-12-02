@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
+import { ErrorState } from '@/components/ErrorState';
 import { useAuth } from '@/hooks/useAuth';
 import { apiFetch, problemMessage } from '@/lib/api';
 import type { SignInMethods, UserProfile } from '@/types/auth';
 import { StillNothing } from './StillNothing';
 
-type Load = { kind: 'loading' } | { kind: 'ready'; methods: SignInMethods } | { kind: 'failed' };
+type Load = { kind: 'loading' } | { kind: 'ready'; methods: SignInMethods } | { kind: 'failed'; retrying: boolean };
+
+const FAILED: Load = { kind: 'failed', retrying: false };
 
 /**
  * How this account signs in: whether it has a password, and the providers linked to it, with a way to set a
@@ -20,19 +23,21 @@ export function SignInMethodsCard({ user }: { user: UserProfile }) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [linkSent, setLinkSent] = useState(false);
+    // Each Try again reads once more; the failure stays drawn meanwhile, so its button keeps the focus.
+    const [round, setRound] = useState(0);
 
     useEffect(() => {
         const controller = new AbortController();
         fetch('/api/user/sign-in', { signal: controller.signal })
-            .then(async response => (response.ok ? { kind: 'ready', methods: await response.json() as SignInMethods } as const : { kind: 'failed' } as const))
+            .then(async response => (response.ok ? { kind: 'ready', methods: await response.json() as SignInMethods } as const : FAILED))
             .then(next => {
                 if (!controller.signal.aborted) setLoad(next);
             })
             .catch(() => {
-                if (!controller.signal.aborted) setLoad({ kind: 'failed' });
+                if (!controller.signal.aborted) setLoad(FAILED);
             });
         return () => controller.abort();
-    }, [user.id]);
+    }, [user.id, round]);
 
     if (load.kind === 'loading' || (load.kind === 'ready' && load.methods.hasPassword && load.methods.providers.length === 0)) {
         return null;
@@ -42,7 +47,15 @@ export function SignInMethodsCard({ user }: { user: UserProfile }) {
         return (
             <div className="user-card">
                 <div className="user-card-label">Signing in</div>
-                <p className="user-card-hint" role="alert">We could not read how you sign in just now. Reload the page to try again.</p>
+                <ErrorState
+                    title="We could not read how you sign in just now"
+                    size="section"
+                    retrying={load.retrying}
+                    onRetry={() => {
+                        setLoad({ kind: 'failed', retrying: true });
+                        setRound(count => count + 1);
+                    }}
+                />
             </div>
         );
     }

@@ -78,9 +78,13 @@ describe('SignInMethodsCard', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent('Google is the only way you sign in.');
     });
 
-    it('says so when it cannot read how the account signs in', async () => {
-        answer({ status: 503 });
+    it('says so when it cannot read how the account signs in, and reads again on Try again', async () => {
+        answer({ status: 503 }, { status: 200, body: GOOGLE_ONLY });
+        const actor = userEvent.setup();
         render(<SignInMethodsCard user={user} />);
-        expect(await screen.findByRole('alert')).toHaveTextContent('We could not read how you sign in just now.');
+
+        expect(await screen.findByText('We could not read how you sign in just now')).toBeInTheDocument();
+        await actor.click(screen.getByRole('button', { name: 'Try again' }));
+        expect(await screen.findByText('Linked: it signs you in to this account.')).toBeInTheDocument();
     });
 });
