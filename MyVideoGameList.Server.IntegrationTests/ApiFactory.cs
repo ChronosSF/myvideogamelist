@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
@@ -81,6 +82,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public StandInGoogle Google { get; } = new();
 
+    public StandInDiscord Discord { get; } = new();
+
     /// <summary>Every line the host logs at the levels its configuration lets through, from every category.</summary>
     public RecordingLogs Logs { get; } = new();
 
@@ -135,9 +138,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // RecordingEmail, so nothing is ever written there.
         builder.UseSetting("Email:OutboxPath", Path.Combine(Path.GetTempPath(), "mvgl-integration-outbox"));
 
-        // Google offered, with keys of the stand-in's, whose back channel is replaced below (ADR 0113).
+        // Google and Discord offered, with keys of the stand-ins', whose back channels are replaced below (ADR
+        // 0113, 0114).
         builder.UseSetting("Authentication:Google:ClientId", StandInGoogle.ClientId);
         builder.UseSetting("Authentication:Google:ClientSecret", StandInGoogle.ClientSecret);
+        builder.UseSetting("Authentication:Discord:ClientId", StandInDiscord.ClientId);
+        builder.UseSetting("Authentication:Discord:ClientSecret", StandInDiscord.ClientSecret);
 
         builder.ConfigureTestServices(services =>
         {
@@ -158,6 +164,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             // Google's token exchange and userinfo, answered here rather than by Google. Configure runs before
             // the framework's post-configuration, which builds the back channel's client from this handler.
             services.Configure<GoogleOptions>(GoogleDefaults.AuthenticationScheme, options => options.BackchannelHttpHandler = Google);
+            services.Configure<OAuthOptions>(SignInProviderRegistration.Discord.Scheme, options => options.BackchannelHttpHandler = Discord);
 
             services.AddSingleton<ILoggerProvider>(Logs);
 

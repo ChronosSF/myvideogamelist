@@ -38,6 +38,8 @@ public static class SignInParameters
     {
         ["google/client-id"] = $"{SignInProviderRegistration.SectionName}:Google:ClientId",
         ["google/client-secret"] = $"{SignInProviderRegistration.SectionName}:Google:ClientSecret",
+        ["discord/client-id"] = $"{SignInProviderRegistration.SectionName}:Discord:ClientId",
+        ["discord/client-secret"] = $"{SignInProviderRegistration.SectionName}:Discord:ClientSecret",
     };
 
     /// <summary>How long one request to Systems Manager may take, before the host gives up starting.</summary>
