@@ -1,3 +1,5 @@
+@reference "../index.css";
+
 /* The navbar's search: a box in the bar from lg, and behind a button below it, where the bar has no
    room for one. The button opens the same form as a panel hanging from the bar, the way the main
    menu hangs. */
@@ -94,14 +96,10 @@
     background: var(--color-raised);
 }
 
-/* The highlighted option, on the tint the bar gives its current page, so the keyboard's place reads
-   as a choice rather than as a hover. The transparent outline is for forced colours, which remove
-   the tint and the shadow both: it is the only mark of the highlight a high-contrast theme keeps. */
+/* The highlighted option, in the mark every dropdown gives the keyboard's place (`menu-highlight` in
+   index.css), so it reads as a choice rather than as a hover. */
 .navbar-search-option[aria-selected='true'] {
-    background: color-mix(in srgb, var(--color-primary-600) 20%, transparent);
-    box-shadow: inset 2px 0 0 var(--color-primary-400);
-    outline: 2px solid transparent;
-    outline-offset: -2px;
+    @apply menu-highlight;
 }
 
 .navbar-search-cover {
@@ -290,8 +288,8 @@
         padding: 0.375rem;
         background: var(--color-surface);
         border: 1px solid var(--color-line-strong);
-        border-radius: var(--radius-xl);
-        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--menu-shadow);
         animation: navbar-search-in 0.12s ease;
     }
 }

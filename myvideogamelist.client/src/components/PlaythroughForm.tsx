@@ -93,6 +93,7 @@ export function PlaythroughForm({
             <div className="game-yours-field">
                 <label htmlFor={`${fieldId}-platform`}>Platform</label>
                 <select
+                    className="select-menu"
                     id={`${fieldId}-platform`}
                     value={draft.platformId}
                     onChange={event => set('platformId', event.target.value)}
@@ -114,6 +115,7 @@ export function PlaythroughForm({
             <div className="game-yours-field">
                 <label htmlFor={`${fieldId}-type`}>How you played it</label>
                 <select
+                    className="select-menu"
                     id={`${fieldId}-type`}
                     value={draft.type}
                     onChange={event => set('type', event.target.value)}

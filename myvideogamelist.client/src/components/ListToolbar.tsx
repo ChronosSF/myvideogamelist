@@ -64,7 +64,7 @@ export function ListToolbar({
                 <label className="list-toolbar-label" htmlFor={sortId}>Sort</label>
                 <select
                     id={sortId}
-                    className="list-toolbar-select"
+                    className="list-toolbar-select select-menu"
                     value={sort.key}
                     onChange={event => {
                         const key = event.target.value as SortState['key'];

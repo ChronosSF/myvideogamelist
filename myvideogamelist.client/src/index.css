@@ -129,7 +129,7 @@
     background-color: var(--color-surface);
     border: 1px solid var(--color-line-strong);
     border-radius: var(--radius-lg);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3), 0 16px 32px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--menu-shadow);
     color: var(--color-fg-soft);
 
     @media (prefers-reduced-motion: no-preference) {
@@ -171,11 +171,7 @@
 
     &:focus-visible,
     &:has(:focus-visible) {
-        background-color: color-mix(in srgb, var(--color-primary-600) 20%, transparent);
-        box-shadow: inset 2px 0 0 var(--color-primary-400);
-        color: var(--color-fg-strong);
-        outline: 2px solid transparent;
-        outline-offset: -2px;
+        @apply menu-highlight;
     }
 
     &:disabled,
@@ -183,6 +179,17 @@
         color: var(--color-fg-dim);
         cursor: default;
     }
+}
+
+/* Where the keyboard is in a list: the primary's tint, a bar of it at the row's start, the strongest words, and a
+   transparent outline, the only mark of it a forced-colours theme keeps. A combobox's list, whose keyboard place
+   the pointer moves too, takes it for that place. */
+@utility menu-highlight {
+    background-color: color-mix(in srgb, var(--color-primary-600) 20%, transparent);
+    box-shadow: inset 2px 0 0 var(--color-primary-400);
+    color: var(--color-fg-strong);
+    outline: 2px solid transparent;
+    outline-offset: -2px;
 }
 
 /* A row that undoes or leaves: an error's words, under a hairline that sets it apart from the choices. */
@@ -231,16 +238,32 @@
         /* Drawn so, a select lays out its chosen option's words as a box of its own: centred, as before. */
         &:is(select) {
             align-items: center;
+            column-gap: 0.5rem;
         }
 
-        /* The select's own arrow, in the colour of a label; a select that draws a chevron of its own hides it. */
+        /* The select's own arrow, drawn as the site's chevron rather than the browser's triangle, in the colour
+           of a label, and turned over while the list is open. A select that draws a chevron of its own hides it. */
         &::picker-icon {
+            content: '';
+            display: block;
+            flex-shrink: 0;
+            inline-size: 0.4375rem;
+            block-size: 0.4375rem;
+            /* At the select's end, where the system's arrow was, however wide its place makes it. */
+            margin-inline-start: auto;
+            translate: 0 -0.125rem;
+            border-inline-end: 1.5px solid currentColor;
+            border-block-end: 1.5px solid currentColor;
+            rotate: 45deg;
             color: var(--color-fg-muted);
-            transition: rotate var(--default-transition-duration) var(--default-transition-timing-function);
+            transition-property: rotate, translate;
+            transition-timing-function: var(--default-transition-timing-function);
+            transition-duration: var(--default-transition-duration);
         }
 
         &:open::picker-icon {
-            rotate: 180deg;
+            rotate: 225deg;
+            translate: 0 0.125rem;
         }
 
         &::picker(select) {
@@ -285,11 +308,7 @@
         }
 
         & option:focus-visible {
-            background-color: color-mix(in srgb, var(--color-primary-600) 20%, transparent);
-            box-shadow: inset 2px 0 0 var(--color-primary-400);
-            color: var(--color-fg-strong);
-            outline: 2px solid transparent;
-            outline-offset: -2px;
+            @apply menu-highlight;
         }
     }
 }
@@ -321,6 +340,9 @@
     :root {
         color-scheme: dark;
         accent-color: var(--color-primary-600);
+        /* Under whatever floats over the page and opens from a control: every dropdown (`menu-panel`) and the
+           search's suggestions. Black, the one colour a shadow may be, so it needs nothing from a palette. */
+        --menu-shadow: 0 2px 6px rgba(0, 0, 0, 0.3), 0 16px 32px rgba(0, 0, 0, 0.45);
         background-color: var(--color-page);
         color: var(--color-fg);
         font-synthesis: none;

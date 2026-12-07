@@ -101,6 +101,7 @@ export function ComingSoonPicksCard({ picks, setPick, removePick, reload, reload
                                     aria-describedby={fieldError !== null ? `${inputId}-error` : undefined}
                                 />
                                 <select
+                                    className="select-menu"
                                     value={kind}
                                     onChange={e => setKind(e.target.value as ComingSoonPickKind)}
                                     disabled={saving}

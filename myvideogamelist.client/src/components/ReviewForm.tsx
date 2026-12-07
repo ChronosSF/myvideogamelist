@@ -121,6 +121,7 @@ export function ReviewForm({
             <div className="game-yours-field">
                 <label htmlFor={`${fieldId}-visibility`}>Who can see it</label>
                 <select
+                    className="select-menu"
                     id={`${fieldId}-visibility`}
                     value={draft.visibility}
                     onChange={event => set('visibility', event.target.value as Draft['visibility'])}
@@ -144,6 +145,7 @@ export function ReviewForm({
                 <div className="game-yours-field">
                     <label htmlFor={`${fieldId}-playthrough`}>About which playthrough</label>
                     <select
+                        className="select-menu"
                         id={`${fieldId}-playthrough`}
                         value={playthroughId}
                         onChange={event => set('playthroughId', event.target.value)}
