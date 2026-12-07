@@ -47,7 +47,11 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
 
     const mine = lists?.lists ?? [];
     const onCount = mine.filter(list => list.gameIds.includes(gameId)).length;
-    const label = onCount === 0 ? 'Put on one of your lists' : `On ${onCount === 1 ? 'one' : onCount} of your lists`;
+    // Never "your list": that is the list picker's name beside it (the five statuses), and a name that holds
+    // it would be found by anything looking for that one, the smoke test among them.
+    const label = onCount === 0
+        ? 'Put on a list of your own'
+        : `On ${onCount === 1 ? 'one list' : `${onCount} lists`} of your own`;
 
     const close = () => {
         setOpen(false);
@@ -118,8 +122,8 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
                 disabled={authLoading}
                 aria-expanded={open}
                 aria-controls={open ? panelId : undefined}
-                aria-label={signedOut ? 'Put on one of your lists' : label}
-                title={signedOut ? 'Put on one of your lists' : label}
+                aria-label={signedOut ? 'Put on a list of your own' : label}
+                title={signedOut ? 'Put on a list of your own' : label}
                 className={`flex h-10 w-10 items-center justify-center rounded-sm border transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:opacity-60 ${
                     onCount > 0
                         ? 'bg-primary-600/20 border-primary-600 text-primary-400'
@@ -142,7 +146,7 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
                         style={place}
                         className="menu-panel fixed z-40 w-72"
                     >
-                        <p id={headingId} className="menu-heading">Your lists</p>
+                        <p id={headingId} className="menu-heading">Lists of your own</p>
 
                         {lists.status === 'loading' && <p className="menu-item" aria-disabled="true">Loading your lists…</p>}
 

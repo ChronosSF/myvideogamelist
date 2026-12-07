@@ -1,6 +1,7 @@
 # Spec — Custom lists
 
-Status: **proposed — the shape was agreed on 2026-12-07; nothing is built**
+Status: **step one built** (§16; ADR [0117](../docs/decisions/0117-a-custom-list-is-its-owners-published-under-their-profile.md));
+steps two and three proposed. The shape was agreed on 2026-12-07.
 Relates to: ADR [0010](../docs/decisions/0010-monetization-model.md) (the free cap), ADR
 [0018](../docs/decisions/0018-append-only-status-event-log.md) (a list is not a status), ADR
 [0024](../docs/decisions/0024-the-ownership-contract.md) (the ownership contract), ADR
@@ -64,13 +65,16 @@ through `IGameCacheService`, so a list survives an IGDB outage.
   policies, and it keeps #348's invisible characters out from the start. Names need not be unique:
   a list is addressed by its id.
 - **Description:** optional, at most 500 characters, plain text with its line breaks kept, as
-  `BioPolicy` has a bio.
+  `BioPolicy` has a bio. Unlike a bio it also refuses invisible formatting characters, as a name and a
+  note do: it is shown beside a member's name on a page made to be shared (ADR 0117 §6).
 - **Note on a game:** optional, at most 280 characters, one line, the same refusals.
 - **Games:** at most 250 a list.
 - **Lists:** at most three an account. The count is of rows in `CustomLists`, private ones included.
 
-Every word is rendered as a text node, never as markup. The limits live in one server policy and
-are restated on the client under `serverMirrors.test.ts`, as the community floors are.
+Every word is rendered as a text node, never as markup. The limits live in one server policy,
+`CustomListPolicy`, and are restated on the client in `@/types/customList` under
+`serverMirrors.test.ts`, as the community floors are. A name's and a note's rules are `OneLineText`, which
+`TagNamePolicy` now delegates to, so the two cannot drift.
 
 ## 5. Order and rank
 
@@ -110,8 +114,12 @@ list private and public again does not move it to the front.
 ## 7. Addresses and pages
 
 A list is addressed by a `PublicId`: twelve characters from `PublicIdPolicy`'s alphabet, drawn the
-same way as a profile's. The row's own `Id` never leaves the server. The name in an address is for
-people and is never looked up: any other spelling is redirected to the current one (0096).
+same way as a profile's. The row's own `Id` never leaves the server, the admin's acts included. The name
+in an address is for people and is never looked up: any other spelling, of the owner's name or the
+list's, or none, is redirected to the current one (0096). The list's part is made on the client
+(`listSlug`): lower case, accents off, every run of anything that is not a letter or a digit one hyphen,
+letters of every script kept, at most sixty characters; a name with no letter or digit has none, and the
+address ends at the id.
 
 | Address | What | Rendered | Cache |
 |---|---|---|---|
@@ -135,7 +143,8 @@ every one of those events.
 uncached with every query string (`Edge.cs`). That matters twice: the navigation bar has no room
 for a seventh link at 768 pixels, and the pages cache policy has room for one more query-string name.
 `/lists` becomes three tabs, as the game page and the profile are two (0084): the five statuses, your
-own lists, and members' lists. The labels are open (§17).
+own lists, and members' lists. Step one built the first two, "By status" and "Your own", the working
+labels (§17); the page keeps its title, "My Lists", until members' lists join it.
 
 Signed out, `/lists` shows its sign-in prompt as today, with the tabs above it, so members' lists are
 one press away. The navigation's "Lists" link has had nothing to show a visitor until now.
@@ -143,12 +152,16 @@ one press away. The navigation's "Lists" link has had nothing to show a visitor 
 ## 8. Putting games on a list
 
 - **In the editor:** a search box that adds what is chosen. `useGameSearch` is the hook and
-  `ImportRowSearch` the existing picker built on it; the editor's is that picker, generalised, not a
-  third one.
+  `ImportRowSearch` was the existing picker built on it; the editor's is that picker, generalised and
+  renamed `GameSearchPicker`, not a third one. In the editor it stays open after a choice, so a list
+  fills one game after another, and a game already on the list is drawn chosen.
 - **On the game page:** a "Lists" control in the hero's `GameTrackingRow`, opening a panel of the
   reader's lists as checkbox rows with "New list" under them. The panel is `menu-panel` with
   `menu-item` rows (0116). The row must stay the same height server-rendered, signed out and signed
-  in (0084 §1), and on a phone the control joins the first line beside the heart and the rosette.
+  in (0084 §1), and on a phone the control joins the first line beside the heart and the rosette. The
+  hero clips what overflows it, so the panel is drawn `fixed` from the button as it opens and closes on a
+  scroll, as a native select's list does. Its name never says "your list", which is the list picker's
+  beside it: "Put on a list of your own".
 
 The reader's lists are account-scoped client state, so they are held as `ListsProvider` holds its
 own: the account in reducer state, completions stamped with it, the pending set in the reducer.
@@ -225,7 +238,14 @@ The published page is kept at the edge as a profile is, so what leaves a list ha
 
 The path is the owner's `/u/{publicId}*`, the one a review's withdrawal sends, so an account's
 withdrawals still merge into one path while they wait. Adding a game is not a withdrawal and sends
-nothing.
+nothing, nor does a new order, nor a description or a note written where there was none: only what the
+page has shown can be taken back.
+
+**The lists sitemap goes too where a list's line in it changes or leaves.** Each line of
+`/sitemaps/lists-N.xml` names its owner's profile and the list's name, and the file is kept for a
+profile's window. So `/sitemaps/lists-*` is sent with a list made private, renamed, deleted or hidden,
+and with each of the three profile events that already sent the profile files (made private, renamed,
+deleted). This was not in the agreed shape; ADR 0117 §4 records why.
 
 The browser, the home section and the game page's section hold no copy anywhere, by §10.
 
@@ -239,7 +259,8 @@ A published list's page carries the Report button. A report of a list is a third
 - `CK_ContentReports_OneSubject` rewritten to say "exactly one of three", which its `<>` cannot;
 - the list in `POST /api/reports`' body, in the moderation queue, and in the reporter's export.
 
-An admin **hides** a reported list (`HiddenAt`), shows it again, or dismisses its reports. A first
+An admin **hides** a reported list (`HiddenAt`), shows it again, or dismisses its reports, each by the
+list's public id. The moderation card shows a reported list's name, description and every note. A first
 hide needs an open report, as a review's does. A hidden list is §6's third gate: gone from its page
 and from every surface in §10, and still its owner's to edit or delete. An admin never changes a
 member's words (0076).
@@ -273,7 +294,9 @@ is for looks, and a paywall later replaces it and nothing else.
   and cascade from `AspNetUsers`; `UserOwnedDataTests` and the integration suite's
   `OwnershipCascadeTests` fail until they are.
 - **The export** carries a member's lists with their games, notes and order, and the lists they
-  liked by public id. It stays free.
+  liked by public id. It stays free. Step one exports two sections, `customLists` by the list's public
+  id and `customListItems` naming it, positions as stored; a report of a list names it while a reader may
+  still see it.
 - **The import does not read lists back.** `ExportRoundTripTests` names them among what stays
   behind.
 - **Start over keeps them.** All three tables are `Kept` in `LibraryResetService`: Start over
@@ -304,14 +327,15 @@ The reasons that outlive the build go into a decision record with the first.
 ## 17. Open
 
 - **The three tabs' labels** on `/lists`. "By status", "Your own" and "From members" are the
-  working ones.
+  working ones; step one uses the first two.
 - **Whose handle the curated lists carry.** The admin's own account, or an account made for the
   site. Deployed, the admin is one id in one parameter, so a site account that is not the admin
   would have the cap and no card.
 - **The home section before there is a moderation rhythm.** Featured and newest from the first day,
   or featured only until then.
 - **Whether adding a game checks the id.** The wishlist and the favourites do not, and skip an id
-  IGDB does not know when they render. The admin's lines must, since they are typed.
+  IGDB does not know when they render. The admin's lines must, since they are typed. Step one took the
+  working answer: a member's add does not check it.
 - **Later, and not in this build:** `friends` as a third visibility (#120); a share card (#139);
   structured data for a list; a list restored by the import; a skill that researches a curated list
   and hands the admin its lines, as `calendar-events` does for the calendar.

@@ -91,9 +91,18 @@ everything built *on top of* other people's reviews and lists.
 |---|---|---|
 | `ReviewVotes` | `(UserId, ReviewId, IsHelpful)`. The game-page review list ships without it, most recent first ([0028](decisions/0028-a-games-community-view.md)) | #121 |
 | `UserFollows` | `(FollowerId, FolloweeId, CreatedAt)`. The activity feed needs no table of its own — it is `UserGameEvents` joined to this. It has to read `Origin`: an imported status has no event behind it ([0026](decisions/0026-a-library-import-records-ownership-not-history.md), [0037](decisions/0037-a-tracker-import-carries-history.md)). The owner's history ([0062](decisions/0062-the-history-is-three-rows-unioned-and-what-has-no-moment-has-no-item.md)) also unions scores and run dates, a shape the feed could take; whether followed people's scores and dates are theirs to publish is #120's question | #120 |
-| `CustomLists` | `(Id, UserId, Name, Slug, Description, Visibility, IsRanked, CreatedAt)`. The free tier caps at three, enforced against this table ([0010](decisions/0010-monetization-model.md)) | #134 |
-| `CustomListItems` | `(CustomListId, GameId, Position, Note, AddedAt)`. `AddedAt` is what lets the feed show list additions without a second event log — see below | #134 |
-| `CustomListLikes` | `(UserId, CustomListId)` | #134 |
+| `CustomListLikes` | `(UserId, CustomListId, CreatedAt)`: the **liker's** row, as a report is the reporter's, cascading from the liker's account and from the list. Step three of [`specs/custom-lists.md`](../specs/custom-lists.md) | #134 |
+| `FeaturedLists` | `(CustomListId, FeaturedAt)`: reference data, as `ComingSoonPicks` is, written only by the admin page and cascading from the list. Step two of the spec | #134 |
+
+`CustomLists` and `CustomListItems` shipped with the first step of #134
+([0117](decisions/0117-a-custom-list-is-its-owners-published-under-their-profile.md)), amended from this
+plan. A list is `(Id, UserId, PublicId, Name, Description, Visibility, IsRanked, CreatedAt, UpdatedAt,
+PublishedAt, HiddenAt)`: a `PublicId` in place of the `Slug`, since a list is addressed by an id that
+never changes and its name in an address is for people; `PublishedAt` stamped once, so "newest" can be
+built on it; `HiddenAt`, moderation's gate (0076). An item is `(CustomListId, UserId, GameId, Position,
+Note, AddedAt)`, carrying its own `UserId` and reaching its list by `(CustomListId, UserId)`, the third
+hand-ordered table. Private by default, three an account and none for an admin, both tables kept by
+Start over, both in the export; a list is also the third subject of `ContentReports`.
 
 **Custom lists are a different relation from the five statuses, not a sixth one.** They differ in
 shape, not just in policy:
@@ -116,9 +125,9 @@ The owner's history is the same kind of union, over the three kinds of record th
 the events, a score at the entry's `ScoredAt`, and a playthrough's `StartedOn` and `FinishedOn`,
 one `UNION ALL` paged by a cursor. `ScoredAt` is the one column it needed, and it passes this
 document's test only from the day it shipped: no row recorded when an earlier score was given, so
-those scores have no moment and no backfill invents one. Whether custom-list additions belong in
-that list too is #134's to decide; if they do, `CustomListItems.AddedAt` is one more branch of the
-same query.
+those scores have no moment and no backfill invents one. Custom-list additions are not in it: #134
+decided that history is about playing (`specs/custom-lists.md` §2), so `CustomListItems.AddedAt` is a
+branch for the feed, not for the owner's history.
 
 ### Notifications and prices
 

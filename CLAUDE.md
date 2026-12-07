@@ -82,7 +82,8 @@ MyVideoGameList.Server.IntegrationTests/  The API over PostgreSQL in a container
 myvideogamelist.client/
   src/root.tsx                  HTML document, providers, global ErrorBoundary
   src/entry.server.tsx          Owned, not generated. Where every document response gets its headers
-  src/routes.ts                 Route table. `/u/:publicId/:userName?` is the one public per-person page
+  src/routes.ts                 Route table. `/u/:publicId/:userName?` is the one public per-person page,
+                                and a published custom list lives under it (ADR 0117)
   src/pages/                    Route modules (default export + optional loader/meta)
   src/resources/                Resource routes: robots.txt, the sitemaps and /version. A loader, no component
   src/lib/                      apiUrl(), useHydrated(), pageMeta(); loaderFetch() in trace.server.ts
@@ -475,6 +476,19 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   leave, so only its own removal loses its place. A new hand-ordered table needs its range check, and
   `HandOrderTests` fails until it has one and is named in that test's inventory; `ModelSnapshotTests`
   fails until a migration carries it. See `docs/decisions/0054-*` and `0064-*`.
+
+- **A custom list is published under its owner's profile, and its three gates are one predicate.** A member's
+  own lists are `CustomLists` and `CustomListItems`, not statuses: they write no event and need no entry, and
+  render through the game cache. A list is shown to anybody but its owner only when it is public, its owner's
+  profile is public and no admin has hidden it, which is `PublicProfileContent.PublishedLists`, the profile's
+  gate included (unlike `PublishedReviews`); draw it in every public read's query. It is addressed by a
+  `PublicId`, never its row's id, at `/u/{publicId}/{userName}/lists/{listId}/{name}`, where only the ids are
+  looked up and `customListPath` builds every address. The page is `CACHE_PROFILE` and anonymous, so the owner
+  edits at `/lists/own/{listId}`; a withdrawal goes through `ProfileWithdrawals.ListWithdrawnAsync`, the
+  profile's path and, where the list's name leaves the lists sitemap, `/sitemaps/lists-*`, which every profile
+  withdrawal of the three that take the profile files takes too. The limits and the cap, three and none for an
+  admin, are `CustomListPolicy`'s, mirrored in `@/types/customList`. The owner's API is `api/custom-lists`;
+  `api/lists` is the statuses. See `specs/custom-lists.md` and `docs/decisions/0117-*`.
 
 - **A list's label reads `nameFor` from the lists context, never `LIST_NAMES`** — except on a public
   profile, which keeps the defaults because a rename is its owner's alone. `LIST_NAMES` is the
