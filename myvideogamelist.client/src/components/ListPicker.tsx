@@ -7,6 +7,16 @@ const TAKE_OUT = 'take-out';
 /** Keyboard focus, on each of the picker's controls. */
 const FOCUS_RING = 'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page';
 
+/**
+ * The site's dropdown list, where the browser draws a select's list in the page (`select-menu`), hung from the
+ * whole control rather than from the select alone: the chevron beside the Backlog is too narrow to hang a list
+ * of names from. The control draws its own chevron, so the select's is hidden. Drawn so, a select is as wide
+ * as its chosen option rather than its longest, so the select of a game in a list is given the menu's own
+ * width at least, which keeps the row from moving when the game changes list. And it is a box of its own
+ * (`flex`) rather than a word on a line, which would set it on the line's baseline, below the Backlog beside it.
+ */
+const MENU = 'select-menu [--menu-anchor:--list-picker] [&::picker-icon]:hidden';
+
 const CHEVRON = 'M6 9l6 6 6-6';
 const PLUS = 'M12 5v14M5 12h14';
 const CHECK = 'M5 13l4 4L19 7';
@@ -37,7 +47,7 @@ export function ListPicker({ current, nameFor, disabled, onMove, onTakeOut, onSi
 
     if (current === null) {
         return (
-            <div className="flex h-10">
+            <div className="flex h-10 [anchor-name:--list-picker]">
                 {/* Named in full, the visible word inside it, so that saying it to a voice control reaches it. */}
                 <button
                     type="button"
@@ -58,7 +68,7 @@ export function ListPicker({ current, nameFor, disabled, onMove, onTakeOut, onSi
                             if (event.target.value !== '') onMove(event.target.value as ListId);
                         }}
                         disabled={disabled}
-                        className={`peer h-10 w-9 cursor-pointer appearance-none rounded-sm rounded-l-none border-l border-on-primary/30 bg-primary-500 text-transparent ${FOCUS_RING} disabled:cursor-default disabled:opacity-60`}
+                        className={`peer flex h-10 w-9 cursor-pointer appearance-none rounded-sm rounded-l-none border-l border-on-primary/30 bg-primary-500 text-transparent ${MENU} ${FOCUS_RING} disabled:cursor-default disabled:opacity-60`}
                     >
                         <option value="" disabled hidden>Add to another list</option>
                         {LIST_IDS.filter(listId => listId !== 'backlog').map(listId => (
@@ -74,7 +84,7 @@ export function ListPicker({ current, nameFor, disabled, onMove, onTakeOut, onSi
     }
 
     return (
-        <div className="relative h-10">
+        <div className="relative h-10 [anchor-name:--list-picker]">
             <label htmlFor={id} className="sr-only">Your list</label>
             <select
                 id={id}
@@ -84,12 +94,12 @@ export function ListPicker({ current, nameFor, disabled, onMove, onTakeOut, onSi
                     else onMove(event.target.value as ListId);
                 }}
                 disabled={disabled}
-                className={`peer h-10 min-w-36 cursor-pointer appearance-none rounded-sm bg-primary-500 pl-9 pr-9 text-sm font-bold text-on-primary ${FOCUS_RING} disabled:cursor-default disabled:opacity-60`}
+                className={`peer flex h-10 min-w-48 cursor-pointer appearance-none rounded-sm bg-primary-500 pl-9 pr-9 text-sm font-bold text-on-primary ${MENU} ${FOCUS_RING} disabled:cursor-default disabled:opacity-60`}
             >
                 {LIST_IDS.map(listId => (
                     <option key={listId} value={listId} className="bg-surface text-fg">{nameFor(listId)}</option>
                 ))}
-                <option value={TAKE_OUT} className="bg-surface text-danger-300">Take out of {nameFor(current)}</option>
+                <option value={TAKE_OUT} data-tone="danger" className="bg-surface text-danger-300">Take out of {nameFor(current)}</option>
             </select>
             <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-on-primary peer-disabled:opacity-60">
                 <Icon path={CHECK} />

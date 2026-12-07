@@ -1,3 +1,5 @@
+@reference "../index.css";
+
 /* The platform filter's look, in classes of its own so that this one does not change when that one is
    restyled. */
 
@@ -41,8 +43,7 @@
 }
 
 .list-tag-filter-button:focus-visible,
-.list-tag-filter-head button:focus-visible,
-.list-tag-filter-panel input:focus-visible {
+.list-tag-filter-head button:focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
 }
@@ -53,23 +54,19 @@
     z-index: 20;
 }
 
+/* The site's dropdown (`menu-panel`, `menu-item` in index.css). Only the checkboxes scroll: the heading and
+   the note saying nothing is saved stay in view. */
 .list-tag-filter-panel {
+    @apply menu-panel;
     position: absolute;
-    top: calc(100% + 0.4rem);
+    top: calc(100% + 0.25rem);
     left: 0;
     z-index: 21;
     display: flex;
     flex-direction: column;
     min-width: 15rem;
-    max-width: min(20rem, calc(100vw - 2rem));
-    /* Only the checkboxes scroll: the heading and the note saying nothing is saved stay in view. */
-    max-height: 22rem;
+    max-height: min(24rem, calc(100dvh - 2rem));
     overflow: hidden;
-    padding: 0.6rem;
-    background: var(--color-page);
-    border: 1px solid var(--color-line-strong);
-    border-radius: var(--radius-xl);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
 }
 
 /* Opened from the button's right edge, when its left edge is too near the right of a narrow screen. */
@@ -79,25 +76,18 @@
 }
 
 .list-tag-filter-head {
+    @apply menu-heading;
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0 0.25rem 0.45rem;
-    font-size: 0.68rem;
-    font-weight: 600;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    color: var(--color-fg-faint);
     border-bottom: 1px solid var(--color-line);
 }
 
 .list-tag-filter-head button {
-    font-size: 0.68rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--color-primary-400);
+    @apply text-link;
     text-transform: none;
+    letter-spacing: 0;
     background: none;
     border: none;
     cursor: pointer;
@@ -107,34 +97,28 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 0.1rem;
     min-height: 0;
     overflow-y: auto;
-    margin: 0.35rem 0 0;
+    overscroll-behavior: contain;
+    margin: 0.25rem 0 0;
     padding: 0;
     list-style: none;
 }
 
 .list-tag-filter-panel label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.3rem 0.25rem;
-    font-size: 0.82rem;
-    color: var(--color-fg-soft);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-}
-
-.list-tag-filter-panel label:hover {
-    background: color-mix(in srgb, var(--color-raised) 60%, transparent);
+    @apply menu-item;
 }
 
 .list-tag-filter-panel input {
     flex-shrink: 0;
-    width: 0.95rem;
-    height: 0.95rem;
+    width: 1rem;
+    height: 1rem;
     cursor: pointer;
+}
+
+/* The row is marked where the keyboard is, so the box's own ring would be a second mark. */
+.list-tag-filter-panel input:focus-visible {
+    outline: none;
 }
 
 .list-tag-filter-name {
@@ -147,14 +131,15 @@
 }
 
 .list-tag-filter-count {
+    @apply type-meta;
     flex-shrink: 0;
-    font-size: 0.72rem;
     color: var(--color-fg-muted);
 }
 
 .list-tag-filter-note {
-    margin: 0.5rem 0.25rem 0;
-    font-size: 0.68rem;
-    line-height: 1.4;
+    @apply type-meta;
+    margin: 0.25rem 0 0;
+    padding: 0.5rem 0.75rem 0.25rem;
     color: var(--color-fg-faint);
+    border-top: 1px solid var(--color-line);
 }

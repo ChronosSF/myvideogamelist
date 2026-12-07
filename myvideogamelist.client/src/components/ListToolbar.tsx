@@ -1,7 +1,8 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import type { PlatformDto } from '@/types/game';
 import type { ViewMode } from '@/types/list';
 import { type SortState, MANUAL_OPTION, SORT_OPTIONS, sortOption } from '@/lib/listSort';
+import { opensFromEnd } from '@/lib/menuPlacement';
 import './ListToolbar.css';
 
 interface ListToolbarProps {
@@ -37,6 +38,9 @@ export function ListToolbar({
     children,
 }: ListToolbarProps) {
     const [filterOpen, setFilterOpen] = useState(false);
+    const filterButton = useRef<HTMLButtonElement>(null);
+    // From the button's right edge when its left is too near the right of a narrow screen, as the tag filter's.
+    const [filterAlignEnd, setFilterAlignEnd] = useState(false);
     const sortId = useId();
     const filterId = useId();
 
@@ -94,11 +98,26 @@ export function ListToolbar({
             </div>
 
             {platforms.length > 1 && (
-                <div className="list-toolbar-group list-toolbar-filter">
+                <div
+                    className="list-toolbar-group list-toolbar-filter"
+                    onKeyDown={event => {
+                        // Closed from inside, so focus goes back to the button rather than to the page, as
+                        // the tag filter beside it does.
+                        if (event.key === 'Escape' && filterOpen) {
+                            event.stopPropagation();
+                            setFilterOpen(false);
+                            filterButton.current?.focus();
+                        }
+                    }}
+                >
                     <button
+                        ref={filterButton}
                         type="button"
                         className={`list-toolbar-button${allSelected ? '' : ' active'}`}
-                        onClick={() => setFilterOpen(open => !open)}
+                        onClick={() => {
+                            if (!filterOpen && filterButton.current !== null) setFilterAlignEnd(opensFromEnd(filterButton.current));
+                            setFilterOpen(open => !open);
+                        }}
                         aria-expanded={filterOpen}
                         aria-controls={filterId}
                     >
@@ -112,7 +131,7 @@ export function ListToolbar({
                         <>
                             {/* Click-away, kept as a sibling so it cannot swallow the panel's own clicks. */}
                             <div className="list-toolbar-backdrop" onClick={() => setFilterOpen(false)} role="presentation" />
-                            <div className="list-toolbar-panel" id={filterId}>
+                            <div className={`list-toolbar-panel${filterAlignEnd ? ' align-end' : ''}`} id={filterId}>
                                 <div className="list-toolbar-panel-head">
                                     <span>Filter by platform</span>
                                     {!allSelected && (

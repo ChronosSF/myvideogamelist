@@ -201,4 +201,16 @@ describe('ListToolbar platform filter', () => {
         await userEvent.click(document.querySelector('.list-toolbar-backdrop')!);
         expect(trigger).toHaveAttribute('aria-expanded', 'false');
     });
+
+    it('closes on Escape from inside, handing focus back to its button, as the tag filter does', async () => {
+        renderToolbar();
+        const trigger = screen.getByRole('button', { name: /all platforms/i });
+
+        await userEvent.click(trigger);
+        await userEvent.click(screen.getAllByRole('checkbox')[0]);
+        await userEvent.keyboard('{Escape}');
+
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        expect(trigger).toHaveFocus();
+    });
 });

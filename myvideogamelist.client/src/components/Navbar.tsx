@@ -1,10 +1,11 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuthDialog } from '@/hooks/useAuthDialog';
 import { Avatar } from '@/components/Avatar';
 import { Logo } from '@/components/Logo';
 import { NavbarSearch } from '@/components/NavbarSearch';
+import { moveMenuFocus } from '@/lib/menuKeys';
 import { isProfileAddress, profilePath } from '@/lib/profilePath';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import './Navbar.css';
@@ -24,6 +25,15 @@ export function Navbar() {
     const location = useLocation();
     const authDialog = useAuthDialog();
     const [menuOpen, setMenuOpen] = useState(false);
+    const userMenuButton = useRef<HTMLButtonElement>(null);
+    const userMenu = useRef<HTMLDivElement>(null);
+    const handleId = useId();
+
+    // Into the user menu as it opens, on its first item, as a menu button's menu is: from there the arrows
+    // move through it, Escape hands focus back to the button, and Tab leaves it closed.
+    useEffect(() => {
+        if (menuOpen) userMenu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    }, [menuOpen]);
 
     // The main menu carries the nav links below md, where the row has no room for them.
     const [mainMenuOpen, setMainMenuOpen] = useState(false);
@@ -228,6 +238,7 @@ export function Navbar() {
                             ) : user ? (
                                 <div className="relative shrink-0 sm:ml-2">
                                     <button
+                                        ref={userMenuButton}
                                         className="navbar-user-btn"
                                         onClick={() => {
                                             setMainMenuOpen(false);
@@ -255,16 +266,30 @@ export function Navbar() {
                                     {menuOpen && (
                                         <>
                                             <div className="navbar-dropdown-overlay" onClick={() => setMenuOpen(false)} />
-                                            <div className="navbar-dropdown">
-                                                {/* The menu is the items alone, so that the reason a
-                                                    sign-out failed, below, is not a child a menu may
-                                                    not hold. */}
-                                                <div role="menu">
-                                                    <div className="navbar-dropdown-email">@{user.userName}</div>
+                                            <div
+                                                className="navbar-dropdown"
+                                                onKeyDown={event => {
+                                                    if (event.key === 'Escape') {
+                                                        event.preventDefault();
+                                                        setMenuOpen(false);
+                                                        userMenuButton.current?.focus();
+                                                    } else if (event.key === 'Tab') {
+                                                        setMenuOpen(false);
+                                                    } else {
+                                                        moveMenuFocus(event, userMenu.current);
+                                                    }
+                                                }}
+                                            >
+                                                <div id={handleId} className="navbar-dropdown-email">@{user.userName}</div>
+                                                {/* The menu is the items alone, so that the handle above,
+                                                    which names it, and the reason a sign-out failed, below,
+                                                    are not children a menu may not hold. */}
+                                                <div role="menu" aria-labelledby={handleId} ref={userMenu}>
                                                     <Link
                                                         to="/user"
                                                         className="navbar-dropdown-item"
                                                         role="menuitem"
+                                                        tabIndex={-1}
                                                         onClick={() => setMenuOpen(false)}
                                                     >
                                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -281,6 +306,7 @@ export function Navbar() {
                                                             to={profilePath(user)}
                                                             className="navbar-dropdown-item"
                                                             role="menuitem"
+                                                            tabIndex={-1}
                                                             onClick={() => setMenuOpen(false)}
                                                         >
                                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -295,6 +321,7 @@ export function Navbar() {
                                                         to="/user/settings"
                                                         className="navbar-dropdown-item"
                                                         role="menuitem"
+                                                        tabIndex={-1}
                                                         onClick={() => setMenuOpen(false)}
                                                     >
                                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -312,6 +339,7 @@ export function Navbar() {
                                                             to="/admin"
                                                             className="navbar-dropdown-item"
                                                             role="menuitem"
+                                                            tabIndex={-1}
                                                             onClick={() => setMenuOpen(false)}
                                                         >
                                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -323,9 +351,11 @@ export function Navbar() {
                                                     {/* aria-disabled rather than disabled while the
                                                         request is out, so the item keeps the focus a
                                                         keyboard gave it; the press guards itself. */}
+                                                    <div role="separator" className="menu-divider" />
                                                     <button
                                                         className="navbar-dropdown-item navbar-dropdown-logout"
                                                         role="menuitem"
+                                                        tabIndex={-1}
                                                         onClick={handleLogout}
                                                         aria-disabled={signingOut}
                                                     >

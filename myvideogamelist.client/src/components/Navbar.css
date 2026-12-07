@@ -137,18 +137,14 @@
     z-index: 40;
 }
 
+/* The site's dropdown (`menu-panel`, `menu-item` in index.css), hung from the avatar's right edge. */
 .navbar-dropdown {
+    @apply menu-panel;
     position: absolute;
-    top: calc(100% + 0.5rem);
+    top: calc(100% + 0.25rem);
     right: 0;
     z-index: 50;
     min-width: 14rem;
-    background: var(--color-surface);
-    border: 1px solid var(--color-line-strong);
-    border-radius: var(--radius-xl);
-    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
-    overflow: hidden;
-    animation: dd-in 0.12s ease;
 }
 
 @keyframes dd-in {
@@ -156,9 +152,11 @@
     to   { opacity: 1; transform: translateY(0); }
 }
 
+/* The handle, as it is written: metadata over the items, never set in capitals, which would change it. */
 .navbar-dropdown-email {
-    padding: 0.75rem 1rem;
-    font-size: 0.8125rem;
+    @apply type-meta;
+    padding: 0.5rem 0.75rem 0.5rem;
+    margin-bottom: 0.25rem;
     color: var(--color-fg-faint);
     border-bottom: 1px solid var(--color-line);
     overflow: hidden;
@@ -167,33 +165,11 @@
 }
 
 .navbar-dropdown-item {
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
-    width: 100%;
-    padding: 0.625rem 1rem;
-    font-size: 0.9375rem;
-    color: var(--color-fg-soft);
-    background: none;
-    border: none;
-    cursor: pointer;
-    text-decoration: none;
-    transition: background 0.12s, color 0.12s;
-}
-
-.navbar-dropdown-item:hover {
-    background: rgba(255, 255, 255, 0.07);
-    color: var(--color-fg-strong);
+    @apply menu-item;
 }
 
 .navbar-dropdown-logout {
-    color: var(--color-danger-300);
-    border-top: 1px solid var(--color-line);
-}
-
-.navbar-dropdown-logout:hover {
-    background: color-mix(in srgb, var(--color-danger-500) 10%, transparent) !important;
-    color: var(--color-danger-300) !important;
+    @apply menu-item-danger;
 }
 
 /* Below sm the links are in the main menu, so the bar holds the menu button, the logo and the
