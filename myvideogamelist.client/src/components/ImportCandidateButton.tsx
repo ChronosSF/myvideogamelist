@@ -27,7 +27,14 @@ import type { GameDto } from '@/types/game';
  * that is how many people rate a row (ADR 0040, decision 3), and older canonical releases often have
  * no critic reviews at all.
  */
-export function ImportCandidateButton({ game, onChoose }: { game: GameDto; onChoose: () => void }) {
+export function ImportCandidateButton({ game, onChoose, verb = 'Use', chosen = false }: {
+    game: GameDto;
+    onChoose: () => void;
+    /** What pressing it does, which leads its name: "Use" on an import row, "Add" in a list's editor. */
+    verb?: string;
+    /** Already chosen — a game already on the list — so drawn pressed and not pressable. */
+    chosen?: boolean;
+}) {
     const year = game.releaseDate === null ? null : releaseYear(game.releaseDate);
     const criticsId = useId();
     const count = game.criticScoreCount ?? 0;
@@ -35,14 +42,19 @@ export function ImportCandidateButton({ game, onChoose }: { game: GameDto; onCho
     return (
         <button
             type="button"
-            aria-label={`Use ${titleAndYear(game)}`}
+            aria-label={`${verb} ${titleAndYear(game)}`}
             aria-describedby={criticsId}
+            aria-pressed={chosen ? true : undefined}
+            aria-disabled={chosen ? true : undefined}
             onClick={onChoose}
-            className="flex items-center gap-2 pl-1 pr-2.5 py-1 bg-page/60 border border-line-strong hover:border-primary-500 rounded-lg text-left transition-colors"
+            className={`flex items-center gap-2 pl-1 pr-2.5 py-1 bg-page/60 border rounded-lg text-left transition-colors ${
+                chosen ? 'border-primary-600 cursor-default' : 'border-line-strong hover:border-primary-500'
+            }`}
         >
             <GameCover url={game.coverImageUrl} className="w-6 h-8" sizes="1.5rem" />
             <span className="flex flex-col items-start gap-0.5">
                 <span className="text-xs text-fg font-medium">
+                    {chosen && <span className="text-primary-400" aria-hidden="true">✓ </span>}
                     {game.title}
                     {year !== null && (
                         <span className="text-fg-faint font-normal">{' '}({year})</span>

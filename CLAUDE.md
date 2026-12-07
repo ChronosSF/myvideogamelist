@@ -82,7 +82,8 @@ MyVideoGameList.Server.IntegrationTests/  The API over PostgreSQL in a container
 myvideogamelist.client/
   src/root.tsx                  HTML document, providers, global ErrorBoundary
   src/entry.server.tsx          Owned, not generated. Where every document response gets its headers
-  src/routes.ts                 Route table. `/u/:publicId/:userName?` is the one public per-person page
+  src/routes.ts                 Route table. `/u/:publicId/:userName?` is the one public per-person page;
+                                a published custom list is `/list/:listId/:listName?` (ADR 0117)
   src/pages/                    Route modules (default export + optional loader/meta)
   src/resources/                Resource routes: robots.txt, the sitemaps and /version. A loader, no component
   src/lib/                      apiUrl(), useHydrated(), pageMeta(); loaderFetch() in trace.server.ts
@@ -475,6 +476,23 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   leave, so only its own removal loses its place. A new hand-ordered table needs its range check, and
   `HandOrderTests` fails until it has one and is named in that test's inventory; `ModelSnapshotTests`
   fails until a migration carries it. See `docs/decisions/0054-*` and `0064-*`.
+
+- **A published custom list has an address of its own, so its owner's events have to name it.** A member's
+  own lists are `CustomLists` and `CustomListItems`, not statuses: they write no event and need no entry, and
+  render through the game cache. A list is shown to anybody but its owner only when it is public, its owner's
+  profile is public and no admin has hidden it, which is `PublicProfileContent.PublishedLists`, the profile's
+  gate included (unlike `PublishedReviews`); draw it in every public read's query. It is addressed by a
+  `PublicId`, never its row's id, at `/list/{listId}/{name}` (`api/published-lists/{listId}`), where only the
+  id is looked up and `customListPath` builds every address. **`/list/…` is not `/lists…`**: the edge passes
+  `/lists*`, the owner's pages, through uncached and keeps a published list like any other page, so leave that
+  pattern as it is. The page is `CACHE_PROFILE` and anonymous, and no profile path reaches it: a list's own
+  withdrawal sends `/list/{listId}*` beside the owner's profile, whose lists section shows it
+  (`ProfileWithdrawals.ListWithdrawnAsync`), and every owner's event the page shows (made private, renamed,
+  deleted, a display name or picture changed or cleared, never a bio) sends each published list's path beside the
+  profile's, read through `PublishedListsAsync`, before the delete for a deletion. A new
+  such event owes the same. The limits and the cap, three and none for an admin, are `CustomListPolicy`'s,
+  mirrored in `@/types/customList`. The owner's API is `api/custom-lists`; `api/lists` is the statuses. See
+  `specs/custom-lists.md` and `docs/decisions/0117-*`.
 
 - **A list's label reads `nameFor` from the lists context, never `LIST_NAMES`** — except on a public
   profile, which keeps the defaults because a rename is its owner's alone. `LIST_NAMES` is the

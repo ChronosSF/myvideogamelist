@@ -9,7 +9,13 @@ export default [
         index('pages/GameOverviewPage.tsx'),
         route('yours', 'pages/GameYoursPage.tsx'),
     ]),
-    route('lists', 'pages/ListsPage.tsx'),
+    // The reader's games by status, and their own lists, as tabs (`specs/custom-lists.md` §7). The owner edits a
+    // list here, where nothing is kept at the edge; its published page is `/list/…`, below.
+    route('lists', 'pages/ListsLayout.tsx', [
+        index('pages/ListsPage.tsx'),
+        route('own', 'pages/OwnListsPage.tsx'),
+        route('own/:listId', 'pages/OwnListPage.tsx'),
+    ]),
     route('wishlist', 'pages/WishlistPage.tsx'),
     route('news', 'pages/NewsPage.tsx'),
     // The reader's tracking and their settings, as two tabs (ADR 0084).
@@ -53,6 +59,11 @@ export default [
     // whoever claims the old name. The name is for people to read, and any other name, or none, is
     // redirected to the one the profile has now. One segment after `/u/` is always an id, never a name.
     route('u/:publicId/:userName?', 'pages/ProfilePage.tsx'),
+
+    // A published custom list, at a short address of its own: the link people share (ADR 0117). Only the id is
+    // looked up, and any other name, or none, is redirected to the one it has now. `/list/…`, not `/lists…`,
+    // which the edge passes through uncached: this page is kept like any other, and its withdrawals name it.
+    route('list/:listId/:listName?', 'pages/CustomListPage.tsx'),
 
     // What a crawler reads rather than a person. Resource routes: a loader and no component, so
     // each returns its own Response and none passes through `entry.server.tsx`. Routes rather than

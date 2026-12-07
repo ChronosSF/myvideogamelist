@@ -8,13 +8,14 @@ using MyVideoGameList.Server.Services.Edge;
 namespace MyVideoGameList.Server.Services;
 
 /// <summary>
-/// What readers reported, and what an admin may do about it: hide a review, clear a profile's display name,
-/// picture or bio, or dismiss the reports.
+/// What readers reported, and what an admin may do about it: hide a review or a custom list, clear a
+/// profile's display name, picture or bio, or dismiss the reports.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>An admin withdraws publication and never writes a member's words.</b> Every write here is one the
-/// member could have made, or undone, themselves: a review's <see cref="Review.HiddenAt"/>, set or cleared,
+/// member could have made, or undone, themselves: a review's <see cref="Review.HiddenAt"/> or a list's
+/// <see cref="CustomList.HiddenAt"/>, set or cleared,
 /// and three of the account's columns set to null, as the owner's own blank sets them. That is the whole of
 /// what ADR 0076 adds to 0042's "reference data, never a member's".
 /// </para>
@@ -55,6 +56,8 @@ public class ModerationService(
         var (reviews, reviewsTotal) = await ReportedReviewsAsync(cancellationToken);
         var (profiles, profilesTotal) = await ReportedProfilesAsync(cancellationToken);
         var (hidden, hiddenTotal) = await HiddenReviewsAsync(cancellationToken);
+        var (lists, listsTotal) = await ReportedListsAsync(cancellationToken);
+        var (hiddenLists, hiddenListsTotal) = await HiddenListsAsync(cancellationToken);
 
         var titles = await TitlesAsync(
             reviews.Select(r => r.GameId).Concat(hidden.Select(h => h.GameId)), cancellationToken);
@@ -65,7 +68,87 @@ public class ModerationService(
             profiles,
             profilesTotal,
             hidden.Select(h => h with { GameTitle = titles.GetValueOrDefault(h.GameId) }).ToList(),
-            hiddenTotal);
+            hiddenTotal,
+            lists,
+            listsTotal,
+            hiddenLists,
+            hiddenListsTotal);
+    }
+
+    /// <summary>The custom lists with open reports, the one reported longest ago first (ADR 0117).</summary>
+    private async Task<(List<ReportedListDto>, int)> ReportedListsAsync(CancellationToken cancellationToken)
+    {
+        var reported = db.ContentReports.AsNoTracking().Where(r => r.CustomListId != null);
+        var total = await reported.Select(r => r.CustomListId).Distinct().CountAsync(cancellationToken);
+        if (total == 0) return ([], 0);
+
+        var ids = await reported
+            .GroupBy(r => r.CustomListId)
+            .Select(g => new { ListId = g.Key, First = g.Min(r => r.CreatedAt) })
+            .OrderBy(g => g.First)
+            .ThenBy(g => g.ListId)
+            .Take(PageSize)
+            .Select(g => g.ListId)
+            .ToListAsync(cancellationToken);
+
+        var reports = await ReportsOf(reported.Where(r => ids.Contains(r.CustomListId)), r => r.CustomListId!.Value, cancellationToken);
+
+        var rows = await db.CustomLists
+            .AsNoTracking()
+            .Where(l => ids.Contains(l.Id))
+            .Select(l => new
+            {
+                l.Id,
+                l.PublicId,
+                OwnerPublicId = l.User.PublicId,
+                l.User.UserName,
+                l.User.DisplayName,
+                l.Name,
+                l.Description,
+                // What a reader would see now, by the three gates every public read of a list draws.
+                Published = l.Visibility == CustomListVisibility.Public
+                    && l.User.ProfileVisibility == ProfileVisibility.Public
+                    && l.HiddenAt == null,
+            })
+            .ToDictionaryAsync(l => l.Id, cancellationToken);
+
+        var notes = (await CustomListService.InListOrder(db.CustomListItems
+                    .AsNoTracking()
+                    .Where(i => ids.Contains(i.CustomListId) && i.Note != null))
+                .Select(i => new { i.CustomListId, i.Note })
+                .ToListAsync(cancellationToken))
+            .GroupBy(i => i.CustomListId)
+            .ToDictionary(g => g.Key, g => g.Select(i => i.Note!).ToList());
+
+        // In the queue's order. A list deleted since the reports were read has taken them with it.
+        var items = ids
+            .Select(id => id is int key && rows.TryGetValue(key, out var l)
+                ? new ReportedListDto(
+                    l.PublicId, l.OwnerPublicId, l.UserName!, l.DisplayName, l.Name, l.Description,
+                    notes.GetValueOrDefault(l.Id) ?? [], l.Published, reports.GetValueOrDefault(l.Id) ?? [])
+                : null)
+            .OfType<ReportedListDto>()
+            .ToList();
+
+        return (items, total);
+    }
+
+    /// <summary>The hidden custom lists, the one hidden last first.</summary>
+    private async Task<(List<HiddenListDto>, int)> HiddenListsAsync(CancellationToken cancellationToken)
+    {
+        var hidden = db.CustomLists.AsNoTracking().Where(l => l.HiddenAt != null);
+        var total = await hidden.CountAsync(cancellationToken);
+        if (total == 0) return ([], 0);
+
+        var items = await hidden
+            .OrderByDescending(l => l.HiddenAt)
+            .ThenByDescending(l => l.Id)
+            .Take(PageSize)
+            .Select(l => new HiddenListDto(
+                l.PublicId, l.User.PublicId, l.User.UserName!, l.Name, l.Description, l.HiddenAt!.Value))
+            .ToListAsync(cancellationToken);
+
+        return (items, total);
     }
 
     /// <summary>The reviews with open reports, the one reported longest ago first.</summary>
@@ -286,9 +369,10 @@ public class ModerationService(
 
         // Decided from the state before the save, as the owner's own save decides it (ADR 0056 §8): only a
         // value the page has shown can be taken back.
-        var takesBack = (fields.DisplayName && account.DisplayName is not null)
-            || (fields.AvatarUrl && account.AvatarUrl is not null)
-            || (fields.Bio && account.Bio is not null);
+        // The name and the picture are drawn on every published list's page too; the bio is not (ADR 0117).
+        var besideHandle = (fields.DisplayName && account.DisplayName is not null)
+            || (fields.AvatarUrl && account.AvatarUrl is not null);
+        var takesBack = besideHandle || (fields.Bio && account.Bio is not null);
 
         if (fields.DisplayName) account.DisplayName = null;
         if (fields.AvatarUrl) account.AvatarUrl = null;
@@ -311,7 +395,7 @@ public class ModerationService(
         // Sent once the clear has committed, and before the reports are answered, so that a failure answering
         // them cannot keep what was cleared at the edge.
         if (takesBack && account.ProfileVisibility == ProfileVisibility.Public)
-            withdrawals.ProfileDetailsCleared(account.Id, account.PublicId);
+            await withdrawals.ProfileDetailsClearedAsync(account.Id, account.PublicId, besideHandle);
 
         // Answered by the act, in a save of their own after it, with the dismissal's retry: a report that
         // went with its reporter's account would otherwise roll the clear back and pass for the owner's save.
@@ -322,6 +406,68 @@ public class ModerationService(
 
     public async Task DismissProfileReportsAsync(string accountId, CancellationToken cancellationToken = default) =>
         await DeleteAsync(db.ContentReports.Where(r => r.ProfileUserId == accountId), cancellationToken);
+
+    public async Task<bool> HideListAsync(string listId, CancellationToken cancellationToken = default)
+    {
+        if (!PublicIdPolicy.IsWellFormed(listId)) return false;
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var list = await db.CustomLists.FirstOrDefaultAsync(l => l.PublicId == listId, cancellationToken);
+            if (list is null) return false;
+
+            var reports = await db.ContentReports.Where(r => r.CustomListId == list.Id).ToListAsync(cancellationToken);
+            var hiding = list.HiddenAt is null;
+
+            // From a report, as a review's hide is (ADR 0076 §3): a list nobody has an open report of is not hidden.
+            if (hiding && reports.Count == 0) return false;
+
+            if (hiding) list.HiddenAt = clock.GetUtcNow();
+            db.ContentReports.RemoveRange(reports);
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < Attempts)
+            {
+                // Its owner deleted it, or a report went with its reporter, between the read and the save, which
+                // rolled the whole save back: read again and decide again, as a review's hide does.
+                db.ChangeTracker.Clear();
+                continue;
+            }
+
+            // Whatever it was when this read it, as a review's hide: its owner can publish it in between.
+            if (hiding) await withdrawals.ListWithdrawnAsync(list.UserId, list.PublicId, ListWithdrawal.Hidden);
+
+            return true;
+        }
+    }
+
+    public async Task<bool> ShowListAsync(string listId, CancellationToken cancellationToken = default)
+    {
+        if (!PublicIdPolicy.IsWellFormed(listId)) return false;
+
+        var list = await db.CustomLists.FirstOrDefaultAsync(l => l.PublicId == listId && l.HiddenAt != null, cancellationToken);
+        if (list is null) return false;
+
+        list.HiddenAt = null;
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
+
+        // Shown again publishes, under its owner's gates, and waits out the edge's window: nothing was taken back.
+        return true;
+    }
+
+    public async Task DismissListReportsAsync(string listId, CancellationToken cancellationToken = default) =>
+        await DeleteAsync(db.ContentReports.Where(r => r.CustomList != null && r.CustomList.PublicId == listId), cancellationToken);
 
     /// <summary>
     /// Deletes the reports a dismissal answers. Loaded and removed rather than deleted by one statement,

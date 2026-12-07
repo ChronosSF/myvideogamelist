@@ -35,6 +35,12 @@ namespace MyVideoGameList.Server.Services;
 /// What counts as something on a profile is only what the profile shows, so notes, an ownership,
 /// tags or a private review list nobody (#346).
 /// </para>
+/// <para>
+/// <b>Custom lists pass all three of their gates and hold a game</b> (ADR 0117): public, on a public
+/// profile, not hidden by an admin, and not empty, which is
+/// <see cref="PublicProfileContent.ListedLists"/>. The page marks an empty list <c>noindex</c> from its
+/// own total, which is the same test.
+/// </para>
 /// </remarks>
 public class SitemapService(ApplicationDbContext db) : ISitemapService
 {
@@ -49,8 +55,9 @@ public class SitemapService(ApplicationDbContext db) : ISitemapService
     {
         var games = await ListedGames().CountAsync(cancellationToken);
         var profiles = await ListedProfiles().CountAsync(cancellationToken);
+        var lists = await ListedLists().CountAsync(cancellationToken);
 
-        return new SitemapSummaryDto(games, profiles, PageSize);
+        return new SitemapSummaryDto(games, profiles, PageSize, lists);
     }
 
     public async Task<IReadOnlyList<int>> GetGameIdsAsync(
@@ -82,6 +89,24 @@ public class SitemapService(ApplicationDbContext db) : ISitemapService
             .Select(u => new SitemapProfileDto(u.PublicId, u.UserName!))
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<SitemapListDto>> GetListsAsync(
+        int page, CancellationToken cancellationToken = default)
+    {
+        if (OffsetFor(page) is not { } offset) return [];
+
+        return await ListedLists()
+            // By the list's own key, as the profiles are by the account's: a rename changes a line rather
+            // than moving the list and everything after it to another file.
+            .OrderBy(l => l.Id)
+            .Skip(offset)
+            .Take(PageSize)
+            .Select(l => new SitemapListDto(l.PublicId, l.Name))
+            .ToListAsync(cancellationToken);
+    }
+
+    private IQueryable<CustomList> ListedLists() =>
+        PublicProfileContent.ListedLists(db).AsNoTracking();
 
     private IQueryable<CachedGame> ListedGames() =>
         db.CachedGames

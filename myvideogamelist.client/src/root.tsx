@@ -16,6 +16,7 @@ import { WishlistProvider } from '@/contexts/WishlistProvider';
 import { FavouritesProvider } from '@/contexts/FavouritesProvider';
 import { PlaythroughPromptProvider } from '@/contexts/PlaythroughPromptProvider';
 import { TagsProvider } from '@/contexts/TagsProvider';
+import { CustomListsProvider } from '@/contexts/CustomListsProvider';
 import { SearchPacerProvider } from '@/contexts/SearchPacerProvider';
 import { LookProvider } from '@/contexts/LookProvider';
 import { PagePattern } from '@/components/PagePattern';
@@ -153,7 +154,9 @@ export default function Root() {
                                             <main className="flex-1">
                                                 {/* Around the pages alone: the navbar and the footer draw no tag. */}
                                                 <TagsProvider>
-                                                    <Outlet />
+                                                    <CustomListsProvider>
+                                                        <Outlet />
+                                                    </CustomListsProvider>
                                                 </TagsProvider>
                                             </main>
                                             <SiteFooter />

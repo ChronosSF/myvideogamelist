@@ -99,7 +99,7 @@ public class UserController(
                 // old spelling, which is a redirect to the new one now, and the sitemap lists the old
                 // one (ADR 0096).
                 if (user.ProfileVisibility == ProfileVisibility.Public)
-                    withdrawals.ProfileRenamed(user.Id, user.PublicId);
+                    await withdrawals.ProfileRenamedAsync(user.Id, user.PublicId);
             }
 
             return Ok(Profile(user));
@@ -146,7 +146,7 @@ public class UserController(
         // profile's one path takes it, with the sitemap that lists the old address. A private profile
         // has nothing at the edge to take.
         if (user.ProfileVisibility == ProfileVisibility.Public)
-            withdrawals.ProfileRenamed(user.Id, user.PublicId);
+            await withdrawals.ProfileRenamedAsync(user.Id, user.PublicId);
 
         // SetUserNameAsync rotates the security stamp, and the cookie this request arrived with
         // carries the old one. Identity's SecurityStampValidator re-checks the cookie against the
@@ -200,7 +200,7 @@ public class UserController(
         permit?.Keep();
 
         if (wasPublic && user.ProfileVisibility != ProfileVisibility.Public)
-            withdrawals.ProfileMadePrivate(user.Id, user.PublicId);
+            await withdrawals.ProfileMadePrivateAsync(user.Id, user.PublicId);
 
         return Ok(Profile(user));
     }
@@ -276,9 +276,9 @@ public class UserController(
 
         // Decided from the state before the save, as every withdrawal is: only a value the page has
         // shown can be taken back.
-        var takesBack = TakesBack(user.DisplayName, displayName)
-            || TakesBack(user.AvatarUrl, avatarUrl)
-            || TakesBack(user.Bio, bio);
+        // The name and the picture are drawn on every published list's page too; the bio is not (ADR 0117).
+        var besideHandle = TakesBack(user.DisplayName, displayName) || TakesBack(user.AvatarUrl, avatarUrl);
+        var takesBack = besideHandle || TakesBack(user.Bio, bio);
 
         user.DisplayName = displayName;
         user.AvatarUrl = avatarUrl;
@@ -288,7 +288,7 @@ public class UserController(
         if (!saved.Succeeded) return NotSaved(saved);
 
         if (takesBack && user.ProfileVisibility == ProfileVisibility.Public)
-            withdrawals.ProfileDetailsChanged(user.Id, user.PublicId);
+            await withdrawals.ProfileDetailsChangedAsync(user.Id, user.PublicId, besideHandle);
 
         return Ok(Profile(user));
 
@@ -540,11 +540,15 @@ public class UserController(
         // the edge has to be told under the id it is cached by (ADR 0058, 0096).
         var publicId = user.ProfileVisibility == ProfileVisibility.Public ? user.PublicId : null;
 
+        // And its published lists, whose pages have addresses of their own and go with it (ADR 0117): read
+        // now, since the delete takes them.
+        var listIds = publicId is null ? [] : await withdrawals.PublishedListsAsync(user.Id);
+
         var result = await userManager.DeleteAsync(user);
         if (!result.Succeeded)
             return Problem(string.Join(" ", result.Errors.Select(e => e.Description)));
 
-        if (publicId is not null) withdrawals.AccountDeleted(user.Id, publicId);
+        if (publicId is not null) withdrawals.AccountDeleted(user.Id, publicId, listIds);
 
         // The account is gone, so the cookie now authenticates nothing. Clearing it here saves the
         // client from holding a credential for a user that cannot be looked up. A cookie for it held

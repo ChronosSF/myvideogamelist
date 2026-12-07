@@ -15,23 +15,38 @@ import type { GameDto } from '@/types/game';
 /** One array for "nothing listed", so a render that lists nothing does not look like a new list. */
 const NO_GAMES: GameDto[] = [];
 
-interface ImportRowSearchProps {
-    /** The row's title as its file spelled it: what the field starts with, and what the button names. */
-    title: string;
+interface GameSearchPickerProps {
+    /**
+     * What the field starts with: an import row's title as its file spelled it, which is what somebody
+     * corrects. Empty for a search that starts from nothing, as a list's editor's does.
+     */
+    initialQuery?: string;
     /**
      * Said before the button: "None of these?" for a row that already offers games, or the game a
      * row has now, for a row whose game can be changed.
      */
     prompt?: ReactNode;
-    /** The button's words: "Search IGDB", or "Change" for a row that already has its game. */
+    /** The button's words: "Search IGDB", "Change" for a row that already has its game, "Add a game". */
     label?: string;
-    /** The button's name, which says which row it is for: "Search IGDB for Resident Evil 2". */
-    name?: string;
-    /** Whether this row's search is the open one. The review keeps one open at a time. */
+    /** The button's name, which says what it is for: "Search IGDB for Resident Evil 2". */
+    name: string;
+    /** Whether this search is the open one. The import's review keeps one open at a time. */
     open: boolean;
     onOpenChange: (open: boolean) => void;
     /** A game was chosen. The caller writes the decision, as it does for an offered candidate. */
     onChoose: (game: GameDto) => void;
+    /** The verb a result's button says it does: "Use" on an import row, "Add" in a list's editor. */
+    verb?: string;
+    /**
+     * Whether a result is already chosen — a game already on the list — and so drawn pressed and not
+     * pressable. Left out, nothing is.
+     */
+    isChosen?: (game: GameDto) => boolean;
+    /**
+     * Whether the panel stays open after a choice, so that a list can be filled one game after another.
+     * An import row has one game and closes on it.
+     */
+    keepsOpen?: boolean;
 }
 
 /**
@@ -67,9 +82,10 @@ function announcement(search: GameSearch): string {
 }
 
 /**
- * Searching IGDB from a row nobody could place, and choosing its game there (§M4, issue 158) — or,
- * named "Change", from a row whose game was found by its title or chosen here, to choose another
- * (issue 324).
+ * Searching IGDB for a game and choosing it, from an import row nobody could place (§M4, issue 158) —
+ * or, named "Change", from a row whose game was found by its title or chosen here, to choose another
+ * (issue 324) — and from a custom list's editor, to add games to the list one after another (ADR 0117,
+ * which generalised this rather than writing a third picker beside the navbar's).
  *
  * A row the matcher found nothing for, or offered only wrong games for, used to be resolved by
  * leaving the page to find an id. Here a plain action opens a field holding the row's title as the
@@ -83,16 +99,19 @@ function announcement(search: GameSearch): string {
  * choosing a game rather than glancing at suggestions, and IGDB's own order can put the game they
  * mean thirteenth (ADR 0040).
  */
-export function ImportRowSearch({
-    title,
+export function GameSearchPicker({
+    initialQuery = '',
     prompt,
     label = 'Search IGDB',
-    name = `Search IGDB for ${title}`,
+    name,
     open,
     onOpenChange,
     onChoose,
-}: ImportRowSearchProps) {
-    const [query, setQuery] = useState(() => title.trim().slice(0, MAX_SEARCH_LENGTH));
+    verb = 'Use',
+    isChosen,
+    keepsOpen = false,
+}: GameSearchPickerProps) {
+    const [query, setQuery] = useState(() => initialQuery.trim().slice(0, MAX_SEARCH_LENGTH));
     const search = useGameSearch(query, open, { size: SEARCH_PAGE_SIZE });
 
     // The answer on screen. Kept while the next term waits for its own, so the results do not blank
@@ -226,8 +245,15 @@ export function ImportRowSearch({
                                 <li key={game.id}>
                                     <ImportCandidateButton
                                         game={game}
+                                        verb={verb}
+                                        chosen={isChosen?.(game) ?? false}
                                         onChoose={() => {
-                                            if (!waiting) onChoose(game);
+                                            if (waiting || isChosen?.(game)) return;
+                                            onChoose(game);
+                                            // A list's search stays where it is for the next game; the
+                                            // field keeps its focus-worthy place, since the button pressed
+                                            // is now drawn chosen and no longer pressable.
+                                            if (keepsOpen) inputRef.current?.focus();
                                         }}
                                     />
                                 </li>

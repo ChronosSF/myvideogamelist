@@ -6,6 +6,7 @@ import { useAuthDialog } from '@/hooks/useAuthDialog';
 import { useGameEntry } from '@/hooks/useGameEntry';
 import { useLists } from '@/hooks/useLists';
 import { formatCountOf } from '@/lib/format';
+import { GameListsControl } from '@/components/GameListsControl';
 import { ListPicker } from '@/components/ListPicker';
 import { Rosette } from '@/components/Rosette';
 import { ScoreInput } from '@/components/ScoreInput';
@@ -25,7 +26,8 @@ interface GameTrackingRowProps {
 
 /**
  * The reader's own controls for the game, in the game page's hero (ADR 0084): its list, the score, the
- * wishlist and the favourite, as one row, with a line under it saying what else is recorded.
+ * wishlist, the favourite and the reader's own lists (ADR 0117), as one row, with a line under it saying
+ * what else is recorded.
  *
  * Drawn the same size in all three of its states, which is what lets it sit in the first screen of a page
  * cached for everybody. The server render and the first render in the browser cannot know who is reading,
@@ -115,6 +117,15 @@ export function GameTrackingRow({ game, authLoading, linkToYours }: GameTracking
                     >
                         <Rosette filled={favourite} className={ICON} />
                     </SquareToggle>
+                    {/* The reader's own lists, the same square beside them, so the row keeps its height and on
+                        a phone stays on the first line with the heart and the rosette (spec §8). */}
+                    <GameListsControl
+                        gameId={game.id}
+                        gameTitle={game.title}
+                        authLoading={authLoading}
+                        signedOut={signedOut}
+                        onSignIn={signIn}
+                    />
                     {/* Where a favourite shows is the question worth answering, and the answer depends on
                         the one setting that decides it — as the review form's does. */}
                     {entry !== null && (

@@ -112,7 +112,7 @@ public class ExportRoundTripTests
     /// <summary>
     /// A library with something in every section the export has, and some of each thing the import
     /// cannot carry: a scored and dated move, a hand-placed game, a review, a tag, a run's notes, a
-    /// favourite's place in the showcase.
+    /// favourite's place in the showcase, a list of her own.
     /// </summary>
     private static void RecordAliceEverything(ApplicationDbContext db)
     {
@@ -192,6 +192,15 @@ public class ExportRoundTripTests
             new UserWishlistItem { UserId = Alice, GameId = 400, AddedAt = On(2024, 5, 6) });
 
         db.UserFavourites.Add(new UserFavourite { UserId = Alice, GameId = 100, AddedAt = On(2024, 2, 3), Position = 1000 });
+
+        var list = new CustomList
+        {
+            UserId = Alice, PublicId = "q9bdkhz2mx7c", Name = "Co-op", Visibility = CustomListVisibility.Private,
+            CreatedAt = On(2024, 4, 1), UpdatedAt = On(2024, 4, 1),
+        };
+        db.CustomLists.Add(list);
+        db.SaveChanges();
+        db.CustomListItems.Add(new CustomListItem { CustomListId = list.Id, UserId = Alice, GameId = 100, Note = "For two.", AddedAt = On(2024, 4, 1) });
 
         db.SaveChanges();
     }
@@ -357,6 +366,9 @@ public class ExportRoundTripTests
         Assert.All(bob.Entries, e => Assert.Null(e.Position));
         Assert.Empty(bob.Tags);
         Assert.Empty(bob.EntryTags);
+        // The import does not read lists back (spec §14): they are made here, one at a time.
+        Assert.Empty(bob.CustomLists);
+        Assert.Empty(bob.CustomListItems);
     }
 
     // ---------------------------------------------------------------- the upload

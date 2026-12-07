@@ -63,10 +63,14 @@ namespace MyVideoGameList.Server.DTOs;
 /// </param>
 /// <param name="Listed">
 /// Whether the sitemap lists this profile, which it does when there is something on it: an entry
-/// <paramref name="Library"/> counts, or a favourite. The page marks itself <c>noindex</c> when it is
+/// <paramref name="Library"/> counts, a favourite, or a published list that holds a game. The page marks itself <c>noindex</c> when it is
 /// not, from this and nothing else, so that the two cannot disagree (ADR 0036 §4). It is the answer
 /// of <c>PublicProfileContent.ListedProfiles</c>, the query the sitemap runs, and says nothing the
 /// figures beside it do not already say.
+/// </param>
+/// <param name="Lists">
+/// How many custom lists the owner has published that a reader may see (ADR 0117): the count that decides
+/// whether the section appears, as the favourites' does. The lists themselves are a request of their own.
 /// </param>
 public record PublicProfileDto(
     string PublicId,
@@ -80,7 +84,8 @@ public record PublicProfileDto(
     PublicPlaytimeDto Playtime,
     int Reviews,
     int Favourites,
-    bool Listed);
+    bool Listed,
+    int Lists);
 
 /// <summary>
 /// What the user has done over the last year, and for how long they have been doing it.

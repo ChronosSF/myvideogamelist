@@ -457,7 +457,7 @@ public class HandOrderTests
     {
         // The DTO's range and each column's constraint are one rule written twice; this fails if they
         // drift. It walks every IHandOrdered entity in the model, so whichever has no check fails it,
-        // and the tripwire names the two there are, so that a third is added here on purpose, as
+        // and the tripwire names the three there are, so that a fourth is added here on purpose, as
         // UserOwnedDataTests' inventory is. The design-time model, because check constraints are
         // migration metadata.
         using var db = new ApplicationDbContext(Options(Guid.NewGuid().ToString()));
@@ -466,9 +466,9 @@ public class HandOrderTests
             .Where(type => typeof(IHandOrdered).IsAssignableFrom(type.ClrType))
             .ToList();
 
-        // The backlog's and the showcase's.
+        // The backlog's, the showcase's and a custom list's (ADR 0117).
         Assert.Equal(
-            [nameof(UserFavourite), nameof(UserGameEntry)],
+            [nameof(CustomListItem), nameof(UserFavourite), nameof(UserGameEntry)],
             handOrdered.Select(type => type.ClrType.Name).Order());
 
         foreach (var type in handOrdered)

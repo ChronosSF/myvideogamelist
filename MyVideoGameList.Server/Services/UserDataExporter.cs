@@ -106,6 +106,8 @@ public class UserDataExporter(ApplicationDbContext db, TimeProvider clock) : IUs
             { typeof(ImportJob), new("importJobs", ReadImportJobsAsync) },
             { typeof(ImportRow), new("importRows", ReadImportRowsAsync) },
             { typeof(ContentReport), new("reports", ReadReportsAsync) },
+            { typeof(CustomList), new("customLists", ReadCustomListsAsync) },
+            { typeof(CustomListItem), new("customListItems", ReadCustomListItemsAsync) },
         };
 
     /// <summary>
@@ -147,10 +149,13 @@ public class UserDataExporter(ApplicationDbContext db, TimeProvider clock) : IUs
         public IReadOnlyList<ImportJobExportDto> ImportJobs { get; set; } = [];
         public IReadOnlyList<ImportRowExportDto> ImportRows { get; set; } = [];
         public IReadOnlyList<ContentReportExportDto> Reports { get; set; } = [];
+        public IReadOnlyList<CustomListExportDto> CustomLists { get; set; } = [];
+        public IReadOnlyList<CustomListItemExportDto> CustomListItems { get; set; } = [];
 
         public UserDataExportDto ToDocument(DateTimeOffset exportedAt, AccountExportDto account) =>
             new(exportedAt, account, Entries, Events, Playthroughs, Reviews, Tags, EntryTags, Wishlist,
-                Favourites, ListSortPreferences, ListNames, ImportJobs, ImportRows, Reports);
+                Favourites, ListSortPreferences, ListNames, ImportJobs, ImportRows, Reports, CustomLists,
+                CustomListItems);
     }
 
     public async Task<UserDataExportDto> ExportAsync(string userId, CancellationToken cancellationToken)
@@ -370,11 +375,55 @@ public class UserDataExporter(ApplicationDbContext db, TimeProvider clock) : IUs
             .Select(r => new ContentReportExportDto(
                 r.Review != null
                     ? r.Review.User.ProfileVisibility == ProfileVisibility.Public ? r.Review.User.UserName : null
-                    : r.ProfileUser!.ProfileVisibility == ProfileVisibility.Public ? r.ProfileUser.UserName : null,
+                    : r.CustomList != null
+                        ? r.CustomList.User.ProfileVisibility == ProfileVisibility.Public ? r.CustomList.User.UserName : null
+                        : r.ProfileUser!.ProfileVisibility == ProfileVisibility.Public ? r.ProfileUser.UserName : null,
                 r.Review != null ? r.Review.Entry.GameId : null,
                 r.Reason,
                 r.Note,
-                r.CreatedAt))
+                r.CreatedAt,
+                r.CustomList != null
+                    && r.CustomList.Visibility == CustomListVisibility.Public
+                    && r.CustomList.HiddenAt == null
+                    && r.CustomList.User.ProfileVisibility == ProfileVisibility.Public
+                    ? r.CustomList.PublicId
+                    : null))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <remarks>
+    /// Every list the user made, private ones included: it is theirs. Oldest first, then by the key, so two
+    /// exports of unchanged data are byte-identical. The import does not read lists back (spec §14).
+    /// </remarks>
+    private static async Task ReadCustomListsAsync(
+        ApplicationDbContext db, ExportDraft draft, CancellationToken cancellationToken)
+    {
+        draft.CustomLists = await db.CustomLists
+            .AsNoTracking()
+            .Where(l => l.UserId == draft.UserId)
+            .OrderBy(l => l.CreatedAt)
+            .ThenBy(l => l.Id)
+            .Select(l => new CustomListExportDto(
+                l.PublicId, l.Name, l.Description, l.Visibility, l.IsRanked,
+                l.CreatedAt, l.UpdatedAt, l.PublishedAt, l.HiddenAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <remarks>
+    /// By list, in the order the lists are, then oldest added first like every other section rather than
+    /// in the list's order: the order is the positions, which travel as they are stored.
+    /// </remarks>
+    private static async Task ReadCustomListItemsAsync(
+        ApplicationDbContext db, ExportDraft draft, CancellationToken cancellationToken)
+    {
+        draft.CustomListItems = await db.CustomListItems
+            .AsNoTracking()
+            .Where(i => i.UserId == draft.UserId)
+            .OrderBy(i => i.List.CreatedAt)
+            .ThenBy(i => i.CustomListId)
+            .ThenBy(i => i.AddedAt)
+            .ThenBy(i => i.GameId)
+            .Select(i => new CustomListItemExportDto(i.List.PublicId, i.GameId, i.Position, i.Note, i.AddedAt))
             .ToListAsync(cancellationToken);
     }
 
