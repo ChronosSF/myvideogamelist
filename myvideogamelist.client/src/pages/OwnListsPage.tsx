@@ -73,7 +73,7 @@ function NewListForm() {
                     aria-describedby={error !== null ? `${nameId}-error` : undefined}
                     className="min-w-0 flex-1 px-3 py-2 bg-page border border-line-strong rounded text-base sm:text-sm text-fg placeholder-fg-muted focus:outline-hidden focus:ring-2 focus:ring-focus"
                 />
-                <button type="submit" disabled={making} className="btn-primary px-4 py-2 text-sm">
+                <button type="submit" disabled={making} className="btn-primary px-4 py-2 text-sm disabled:opacity-60">
                     {making ? 'Making…' : 'Make it'}
                 </button>
             </div>

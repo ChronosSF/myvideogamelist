@@ -86,7 +86,7 @@ export function ListDetailsForm({ list, onSave }: ListDetailsFormProps) {
                 </span>
             </label>
             <div className="flex items-center gap-3">
-                <button type="submit" disabled={saving || !changed} className="btn-primary px-4 py-2 text-sm">
+                <button type="submit" disabled={saving || !changed} className="btn-primary px-4 py-2 text-sm disabled:opacity-60">
                     {saving ? 'Saving…' : 'Save'}
                 </button>
                 <p role="status" className="text-sm text-fg-muted">{saved && !changed ? 'Saved.' : ''}</p>

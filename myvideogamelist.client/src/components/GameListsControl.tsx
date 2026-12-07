@@ -1,4 +1,4 @@
-import { useContext, useId, useRef, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { CustomListsContext } from '@/contexts/CustomListsContext';
 import { opensFromEnd } from '@/lib/menuPlacement';
@@ -32,7 +32,10 @@ interface GameListsControlProps {
 export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, onSignIn }: GameListsControlProps) {
     const lists = useContext(CustomListsContext);
     const [open, setOpen] = useState(false);
-    const [alignEnd, setAlignEnd] = useState(false);
+    // Where the panel is drawn, worked out from the button as it opens. Fixed rather than absolute, because the
+    // game page's hero clips what overflows it (`overflow: hidden`, for its backdrop), and a panel inside it
+    // would be cut off at its edge.
+    const [place, setPlace] = useState<CSSProperties>({});
     const [naming, setNaming] = useState(false);
     const [name, setName] = useState('');
     const [creating, setCreating] = useState(false);
@@ -53,12 +56,31 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
         buttonRef.current?.focus();
     };
 
+    // A fixed panel stays where it was put while the page moves under it, so a scroll or a resize closes it,
+    // as a native select's list does.
+    useEffect(() => {
+        if (!open) return;
+        const dismiss = () => setOpen(false);
+        window.addEventListener('scroll', dismiss, { passive: true });
+        window.addEventListener('resize', dismiss);
+        return () => {
+            window.removeEventListener('scroll', dismiss);
+            window.removeEventListener('resize', dismiss);
+        };
+    }, [open]);
+
     const press = () => {
         if (signedOut || lists === null) {
             onSignIn();
             return;
         }
-        if (!open && buttonRef.current !== null) setAlignEnd(opensFromEnd(buttonRef.current));
+        if (!open && buttonRef.current !== null) {
+            const rect = buttonRef.current.getBoundingClientRect();
+            const top = rect.bottom + 8;
+            setPlace(opensFromEnd(buttonRef.current)
+                ? { top, right: window.innerWidth - rect.right }
+                : { top, left: rect.left });
+        }
         setOpen(current => !current);
         setNaming(false);
         setCreateError(null);
@@ -117,7 +139,8 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
                         id={panelId}
                         role="group"
                         aria-labelledby={headingId}
-                        className={`menu-panel absolute top-full mt-2 z-40 w-72 ${alignEnd ? 'right-0' : 'left-0'}`}
+                        style={place}
+                        className="menu-panel fixed z-40 w-72"
                     >
                         <p id={headingId} className="menu-heading">Your lists</p>
 
@@ -187,7 +210,7 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
                                                 aria-describedby={createError !== null ? `${nameId}-error` : undefined}
                                                 className="min-w-0 flex-1 px-2 py-1.5 bg-page border border-line-strong rounded text-base sm:text-sm text-fg placeholder-fg-muted focus:outline-hidden focus:ring-2 focus:ring-focus"
                                             />
-                                            <button type="submit" disabled={creating} className="btn-primary px-3 py-1.5 text-sm">
+                                            <button type="submit" disabled={creating} className="btn-primary px-3 py-1.5 text-sm disabled:opacity-60">
                                                 {creating ? 'Making…' : 'Make'}
                                             </button>
                                         </div>

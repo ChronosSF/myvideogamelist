@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import { Link, data, isRouteErrorResponse, useRevalidator } from 'react-router';
 import { Avatar } from '@/components/Avatar';
 import { CopyLinkButton } from '@/components/CopyLinkButton';
@@ -6,7 +7,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { GameCover } from '@/components/GameCover';
 import { ReportButton } from '@/components/ReportButton';
-import { useAuth } from '@/hooks/useAuth';
+import { AuthContext } from '@/contexts/AuthContext';
 import { RATE_LIMITED, isRateLimited } from '@/lib/api';
 import { CACHE_NOT_FOUND, CACHE_PROFILE, PRIVATE_NO_STORE } from '@/lib/cache';
 import { customListPath, listSlug, ownListPath } from '@/lib/customListPath';
@@ -129,7 +130,9 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 export function CustomListPage({ loaderData }: Route.ComponentProps) {
     const { list } = loaderData;
     const { owner } = list;
-    const { user } = useAuth();
+    // Read without the hook that insists on its provider, as the Report button reads it, so the page draws
+    // anywhere a list can be drawn; a missing provider reads as nobody signed in.
+    const user = useContext(AuthContext)?.user ?? null;
     const own = user !== null && user.publicId === owner.publicId;
     const address = customListPath(owner, list);
 
@@ -192,9 +195,9 @@ export function CustomListPage({ loaderData }: Route.ComponentProps) {
                                     </Link>
                                     <div className="min-w-0">
                                         <h2 className="type-title text-lg text-fg-strong">
-                                            {list.isRanked && <span className="sr-only">{`${index + 1}. `}</span>}
+                                            {list.isRanked && <><span className="sr-only">{`${index + 1}.`}</span>{' '}</>}
                                             <Link to={`/games/${game.id}`} className="hover:underline-quiet">{game.title}</Link>
-                                            {year !== null && <span className="ml-2 type-meta text-sm text-fg-faint font-normal">{year}</span>}
+                                            {year !== null && <>{' '}<span className="ml-1 type-meta text-sm text-fg-faint font-normal">{year}</span></>}
                                         </h2>
                                         {game.note !== null && <p className="mt-1 text-fg-soft" dir="auto">{game.note}</p>}
                                     </div>

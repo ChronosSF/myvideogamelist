@@ -51,7 +51,7 @@ export function OwnListGameRow({ item, rank, itemProps, handle, pending, onRemov
             <div className="min-w-0 flex-1">
                 <p className="type-title text-base text-fg-strong">
                     <Link to={`/games/${game.id}`} className="hover:underline-quiet">{game.title}</Link>
-                    {year !== null && <span className="ml-2 type-meta text-sm text-fg-faint font-normal">{year}</span>}
+                    {year !== null && <>{' '}<span className="ml-1 type-meta text-sm text-fg-faint font-normal">{year}</span></>}
                 </p>
 
                 {editing ? (
@@ -62,12 +62,15 @@ export function OwnListGameRow({ item, rank, itemProps, handle, pending, onRemov
                             value={note}
                             onChange={event => setNote(event.target.value)}
                             maxLength={LIST_NOTE_MAX}
+                            // Opened by a press of "Add a note", which is gone once the field is drawn: the
+                            // field takes the focus the button had, so typing goes where the reader meant.
+                            autoFocus
                             placeholder="Why it is here, in a sentence."
                             aria-invalid={error !== null}
                             aria-describedby={error !== null ? `${noteId}-error` : undefined}
                             className="min-w-0 flex-1 px-2 py-1.5 bg-page border border-line-strong rounded text-base sm:text-sm text-fg placeholder-fg-muted focus:outline-hidden focus:ring-2 focus:ring-focus"
                         />
-                        <button type="submit" disabled={saving} className="btn-primary px-3 py-1.5 text-sm">
+                        <button type="submit" disabled={saving} className="btn-primary px-3 py-1.5 text-sm disabled:opacity-60">
                             {saving ? 'Saving…' : 'Save'}
                         </button>
                         <button

@@ -134,8 +134,9 @@ export function OwnListPage() {
                     </p>
 
                     <Section title="About it">
-                        {/* Keyed on the saved words, so a save from another tab or a reload refills the fields. */}
-                        <ListDetailsForm key={`${list.name}|${list.description}|${list.isRanked}`} list={list} onSave={save} />
+                        {/* Keyed on the list, so another list's editor starts from its own words; a save here
+                            keeps the form, and its "Saved.", where it is. */}
+                        <ListDetailsForm key={list.listId} list={list} onSave={save} />
                     </Section>
 
                     <Section title="Publishing">

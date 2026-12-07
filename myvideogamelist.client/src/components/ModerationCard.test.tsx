@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { ModerationCard } from '@/components/ModerationCard';
 import { useModerationAdmin } from '@/hooks/useModerationAdmin';
 import { empty, expectSentThroughApiFetch, json, stubApi, tearDownApi, type ApiRoutes } from '@/test/api';
-import type { HiddenReview, ModerationQueue, ReportedProfile, ReportedReview } from '@/types/moderation';
+import type { HiddenList, HiddenReview, ModerationQueue, ReportedList, ReportedProfile, ReportedReview } from '@/types/moderation';
 
 function reportedReview(overrides: Partial<ReportedReview> = {}): ReportedReview {
     return {
@@ -232,5 +232,52 @@ describe('ModerationCard', () => {
 
         expect(await screen.findByText('The reports could not be loaded.')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    });
+
+    describe('a custom list (ADR 0117)', () => {
+        const reportedList = (overrides: Partial<ReportedList> = {}): ReportedList => ({
+            listId: 'q9bdkhz2mx7c',
+            publicId: 'b4kz9q2mxw7c',
+            userName: 'alex',
+            displayName: null,
+            name: 'Best games',
+            description: 'Buy gold at example.test',
+            notes: ['A note.', 'Another note.'],
+            published: true,
+            reports: [{ reason: 'spam', note: null, reportedAt: '2026-11-01T12:00:00Z' }],
+            ...overrides,
+        });
+        const hiddenList = (overrides: Partial<HiddenList> = {}): HiddenList => ({
+            listId: 'q9bdkhz2mx7c',
+            publicId: 'b4kz9q2mxw7c',
+            userName: 'alex',
+            name: 'Best games',
+            description: null,
+            hiddenAt: '2026-11-03T12:00:00Z',
+            ...overrides,
+        });
+
+        it('shows every word its owner wrote on it, linking to its published page', async () => {
+            renderCard(queue({ lists: [reportedList()], listsTotal: 1 }));
+
+            const item = (await screen.findByText('Buy gold at example.test')).closest('li')!;
+            expect(within(item).getByRole('link', { name: 'Best games' }))
+                .toHaveAttribute('href', '/u/b4kz9q2mxw7c/alex/lists/q9bdkhz2mx7c/best-games');
+            expect(within(item).getByText('Another note.')).toBeInTheDocument();
+        });
+
+        it('hides a list through apiFetch, and shows it among the hidden once the queue is read again', async () => {
+            const api = renderCard(
+                queue({ lists: [reportedList()], listsTotal: 1 }),
+                { 'PUT /api/admin/moderation/lists/q9bdkhz2mx7c/hidden': () => empty(204) },
+                queue({ hiddenLists: [hiddenList()], hiddenListsTotal: 1 }),
+            );
+
+            await userEvent.click(await screen.findByRole('button', { name: "Hide @alex's list Best games" }));
+
+            expectSentThroughApiFetch(api.callsTo('PUT', '/api/admin/moderation/lists/q9bdkhz2mx7c/hidden')[0]);
+            const hidden = await screen.findByRole('list', { name: 'Hidden lists' });
+            expect(within(hidden).getByRole('button', { name: "Show @alex's list Best games again" })).toBeInTheDocument();
+        });
     });
 });
