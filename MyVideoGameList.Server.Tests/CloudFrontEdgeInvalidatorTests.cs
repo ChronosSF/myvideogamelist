@@ -483,7 +483,7 @@ public class CloudFrontEdgeInvalidatorTests
         await invalidator.StopAsync(CancellationToken.None);
 
         Assert.Equal(3, sent.Count);
-        Assert.Equal(new[] { "/u/*", "/sitemaps/profiles-*", "/sitemaps/lists-*" }, sent[0]);
+        Assert.Equal(new[] { "/u/*", "/list/*", "/sitemaps/profiles-*", "/sitemaps/lists-*" }, sent[0]);
         Assert.Equal(new[] { "/u/alice*" }, sent[1]);
         Assert.Equal(new[] { "/u/bob*" }, sent[2]);
     }
@@ -493,7 +493,8 @@ public class CloudFrontEdgeInvalidatorTests
     {
         // A task that died outright held its queue and its accounts' paced withdrawals in memory,
         // all of them written before it died: every profile, sent by the next one to start, covers
-        // them, at three paths a start (ADR 0081 §2, and the lists files since ADR 0117).
+        // them, at four paths a start: every profile and every published list at its own address, and both
+        // kinds of sitemap file (ADR 0081 §2, ADR 0117).
         var cloudFront = Substitute.For<IAmazonCloudFront>();
         var first = new TaskCompletionSource<CreateInvalidationRequest>();
         cloudFront.CreateInvalidationAsync(Arg.Any<CreateInvalidationRequest>(), Arg.Any<CancellationToken>())
@@ -508,8 +509,8 @@ public class CloudFrontEdgeInvalidatorTests
         var request = await first.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await invalidator.StopAsync(CancellationToken.None);
 
-        Assert.Equal(["/u/*", "/sitemaps/profiles-*", "/sitemaps/lists-*"], request.InvalidationBatch.Paths.Items);
-        Assert.Equal(3, request.InvalidationBatch.Paths.Quantity);
+        Assert.Equal(["/u/*", "/list/*", "/sitemaps/profiles-*", "/sitemaps/lists-*"], request.InvalidationBatch.Paths.Items);
+        Assert.Equal(4, request.InvalidationBatch.Paths.Quantity);
     }
 
     [Fact]

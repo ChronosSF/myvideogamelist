@@ -36,9 +36,9 @@ public interface IPublicProfileService
         string publicId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// One published list of the user's, with its games in its order. Null for a private list, a hidden one,
+    /// One published list, by its own public id alone, with its owner and its games in its order: the page at
+    /// <c>/list/{listId}/{name}</c> (ADR 0117). Null for a private list, a hidden one, one on a private profile,
     /// an id nobody holds and one that cannot be an id alike, as for the profile (spec §6).
     /// </summary>
-    Task<PublicCustomListDto?> GetListAsync(
-        string publicId, string listId, CancellationToken cancellationToken = default);
+    Task<PublicCustomListDto?> GetPublishedListAsync(string listId, CancellationToken cancellationToken = default);
 }

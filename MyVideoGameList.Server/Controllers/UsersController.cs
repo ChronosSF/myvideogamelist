@@ -99,21 +99,4 @@ public class UsersController(IPublicProfileService profiles) : ControllerBase
         var lists = await profiles.GetListsAsync(publicId, cancellationToken);
         return lists is null ? NotFound() : Ok(lists);
     }
-
-    /// <summary>
-    /// One published list, with its games in its owner's order: the page at
-    /// <c>/u/{publicId}/{userName}/lists/{listId}/{name}</c>.
-    /// </summary>
-    /// <remarks>
-    /// A private list, a hidden one, one on a private profile, an id nobody holds and one that cannot be an
-    /// id are one 404, so this cannot be used to ask whether a list exists (spec §6). The same answer for
-    /// every reader, its owner included, which is what lets the page be kept at the edge.
-    /// </remarks>
-    [HttpGet("{publicId}/lists/{listId}")]
-    public async Task<ActionResult<PublicCustomListDto>> GetList(
-        string publicId, string listId, CancellationToken cancellationToken)
-    {
-        var list = await profiles.GetListAsync(publicId, listId, cancellationToken);
-        return list is null ? NotFound() : Ok(list);
-    }
 }

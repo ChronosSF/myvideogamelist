@@ -256,18 +256,18 @@ public class PublicProfileService(
                 .ToList());
     }
 
-    public async Task<PublicCustomListDto?> GetListAsync(
-        string publicId, string listId, CancellationToken cancellationToken = default)
+    public async Task<PublicCustomListDto?> GetPublishedListAsync(
+        string listId, CancellationToken cancellationToken = default)
     {
-        // Two ids that cannot be ids are the same 404 as ones nobody holds, answered without a query.
-        if (!PublicIdPolicy.IsWellFormed(publicId) || !PublicIdPolicy.IsWellFormed(listId)) return null;
+        // An id that cannot be one is the same 404 as one nobody holds, answered without a query.
+        if (!PublicIdPolicy.IsWellFormed(listId)) return null;
 
-        // All three gates and both ids in one predicate: a private list, a hidden one, one on a private
-        // profile and one under somebody else's id are the same null, so the page cannot be used to ask
-        // whether a list exists (spec §6).
+        // All three gates and the id in one predicate: a private list, a hidden one and one on a private
+        // profile are the same null as an id nobody holds, so the page cannot be used to ask whether a list
+        // exists (spec §6). Only the list's id is looked up; its owner is read from it (ADR 0117).
         var list = await PublicProfileContent.PublishedLists(db)
             .AsNoTracking()
-            .Where(l => l.PublicId == listId && l.User.PublicId == publicId)
+            .Where(l => l.PublicId == listId)
             .Select(l => new
             {
                 l.Id,

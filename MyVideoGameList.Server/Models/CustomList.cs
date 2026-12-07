@@ -29,8 +29,8 @@ public static class CustomListVisibility
 /// (ADR 0027 §6, 0028 §2, 0076). The predicate is <c>PublicProfileContent.PublishedLists</c>.
 /// </para>
 /// <para>
-/// <b>Addressed by <see cref="PublicId"/></b>, twelve characters drawn as a profile's is, under its owner's
-/// profile address: <c>/u/{owner}/{name}/lists/{PublicId}/{list name}</c>. <see cref="Id"/> never leaves
+/// <b>Addressed by <see cref="PublicId"/></b>, twelve characters drawn as a profile's is, at an address of its
+/// own: <c>/list/{PublicId}/{list name}</c>, the name there for people and never looked up. <see cref="Id"/> never leaves
 /// the server. See <c>specs/custom-lists.md</c> and ADR 0117.
 /// </para>
 /// </remarks>

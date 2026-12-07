@@ -163,7 +163,7 @@ public class CustomListServiceTests
     }
 
     [Fact]
-    public async Task UpdateAsync_PublicMadePrivate_TakesTheOwnersProfileAndTheListsSitemapOffTheEdge()
+    public async Task UpdateAsync_PublicMadePrivate_TakesTheListsOwnAddressOffTheEdge()
     {
         using var db = NewDb();
         var edge = new RecordingEdgeInvalidator();
@@ -176,12 +176,13 @@ public class CustomListServiceTests
 
         var sent = Assert.Single(edge.Sent);
         Assert.Equal("list made private", sent.Reason);
-        Assert.Equal(["/u/b4kz9q2mxw7c*", "/sitemaps/lists-*"], sent.Paths);
+        // Its own address, not its owner's profile's, and no sitemap: a crawler pays one 404 for that (spec §11).
+        Assert.Equal([$"/list/{list.ListId}*"], sent.Paths);
         Assert.False(sent.AtOnce);
     }
 
     [Fact]
-    public async Task UpdateAsync_PublicRenamed_IsWithdrawnWithTheSitemapWhoseAddressNamesIt()
+    public async Task UpdateAsync_PublicRenamed_IsWithdrawnAtItsAddress_WhichShowsTheName()
     {
         using var db = NewDb();
         var edge = new RecordingEdgeInvalidator();
@@ -193,7 +194,7 @@ public class CustomListServiceTests
 
         var sent = Assert.Single(edge.Sent);
         Assert.Equal("list renamed", sent.Reason);
-        Assert.Contains("/sitemaps/lists-*", sent.Paths);
+        Assert.Equal([$"/list/{list.ListId}*"], sent.Paths);
     }
 
     [Fact]

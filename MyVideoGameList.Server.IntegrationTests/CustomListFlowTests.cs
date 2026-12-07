@@ -47,7 +47,7 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         var (owner, account, list) = await OwnerAsync("publisher");
         using var _ = owner;
         using var stranger = api.CreateBrowser();
-        var address = $"/api/users/{account.PublicId}/lists/{list.ListId}";
+        var address = $"/api/published-lists/{list.ListId}";
 
         // Private by default: nobody but its owner has a page.
         await (await stranger.GetAsync(address)).ExpectAsync(HttpStatusCode.NotFound);
@@ -63,7 +63,7 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal([Second, First], onProfile.Covers.Select(c => c.Id));
         Assert.Contains(
             await stranger.GetJsonAsync<List<SitemapListDto>>("/api/sitemap/lists"),
-            line => line.ListId == list.ListId && line.PublicId == account.PublicId);
+            line => line.ListId == list.ListId && line.Name == list.Name);
 
         var sent = api.Edge.Sent.Count;
         await (await PublishAsync(owner, list, CustomListVisibility.Private)).ExpectAsync(HttpStatusCode.OK);
@@ -71,7 +71,26 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         await (await stranger.GetAsync(address)).ExpectAsync(HttpStatusCode.NotFound);
         var invalidation = Assert.Single(api.Edge.SentSince(sent));
         Assert.Equal("list made private", invalidation.Reason);
-        Assert.Equal([$"/u/{account.PublicId}*", "/sitemaps/lists-*"], invalidation.Paths);
+        // Its own address, which no path of the profile's reaches (ADR 0117).
+        Assert.Equal([$"/list/{list.ListId}*"], invalidation.Paths);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_WithAPublishedList_SendsTheListsAddressReadBeforeTheDeleteTookIt()
+    {
+        var (owner, account, list) = await OwnerAsync("leaving");
+        using var _ = owner;
+        await (await PublishAsync(owner, list)).ExpectAsync(HttpStatusCode.OK);
+        var sent = api.Edge.Sent.Count;
+
+        await (await owner.SendAsync(HttpMethod.Delete, "/api/user", new PasswordConfirmationDto(Browsers.Password)))
+            .ExpectAsync(HttpStatusCode.NoContent);
+
+        var invalidation = Assert.Single(api.Edge.SentSince(sent));
+        Assert.Equal("account deleted", invalidation.Reason);
+        Assert.Equal(
+            [$"/u/{account.PublicId}*", $"/list/{list.ListId}*", "/sitemaps/profiles-*", "/sitemaps/lists-*"],
+            invalidation.Paths);
     }
 
     [Fact]
@@ -84,7 +103,7 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
             new UpdateProfileVisibilityDto(ProfileVisibility.Private))).ExpectAsync(HttpStatusCode.OK);
         using var stranger = api.CreateBrowser();
 
-        await (await stranger.GetAsync($"/api/users/{account.PublicId}/lists/{list.ListId}")).ExpectAsync(HttpStatusCode.NotFound);
+        await (await stranger.GetAsync($"/api/published-lists/{list.ListId}")).ExpectAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -139,7 +158,7 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         await (await admin.SendAsync(HttpMethod.Put, $"/api/admin/moderation/lists/{list.ListId}/hidden")).ExpectAsync(HttpStatusCode.NoContent);
 
         Assert.Equal("list hidden by an admin", Assert.Single(api.Edge.SentSince(sent)).Reason);
-        await (await reader.GetAsync($"/api/users/{account.PublicId}/lists/{list.ListId}")).ExpectAsync(HttpStatusCode.NotFound);
+        await (await reader.GetAsync($"/api/published-lists/{list.ListId}")).ExpectAsync(HttpStatusCode.NotFound);
         Assert.Equal(0, (await reader.GetJsonAsync<PublicProfileDto>($"/api/users/{account.PublicId}")).Lists);
         var mine = await owner.GetJsonAsync<OwnCustomListDetailDto>($"/api/custom-lists/{list.ListId}");
         Assert.True(mine.List.Hidden);

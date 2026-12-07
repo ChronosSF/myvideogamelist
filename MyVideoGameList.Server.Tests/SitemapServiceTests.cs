@@ -237,7 +237,7 @@ public class SitemapServiceTests
         var sitemap = new SitemapService(db);
 
         Assert.Equal(
-            [new MyVideoGameList.Server.DTOs.SitemapListDto("b4kz9q2mxw7c", "AliceInChains", "q9bdkhz2mx7c", "Co-op")],
+            [new MyVideoGameList.Server.DTOs.SitemapListDto("q9bdkhz2mx7c", "Co-op")],
             await sitemap.GetListsAsync(1));
         Assert.Equal(1, (await sitemap.GetSummaryAsync()).Lists);
         Assert.Empty(await sitemap.GetListsAsync(2));

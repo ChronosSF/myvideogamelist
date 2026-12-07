@@ -39,10 +39,7 @@ public enum ListWithdrawal
     /// <summary>Public until this save, which made it private.</summary>
     MadePrivate,
 
-    /// <summary>
-    /// Public until this save and still public, under another name. The name is in the list's address,
-    /// so the lists sitemap names the old one.
-    /// </summary>
+    /// <summary>Public until this save and still public, under another name, which its address shows.</summary>
     Renamed,
 
     /// <summary>
@@ -74,9 +71,11 @@ public enum ListWithdrawal
 /// name, an avatar or a bio rewritten or cleared, by its owner or, since ADR 0076, by an admin. And
 /// 0076 adds a ninth, a review an admin hid, and 0095 a tenth that is the seventh many times over: a
 /// whole library deleted by a start over. ADR 0117 adds a custom list's: made private, renamed, edited
-/// (its description, a note, or a game taken off it), deleted, or hidden by an admin, since a published
-/// list's page lives under its owner's profile address and leaves the edge by the same path. Nothing else
-/// is. A favourite removed, a score
+/// (its description, a note, or a game taken off it), deleted, or hidden by an admin. A published list has
+/// an address of its own, <c>/list/{listId}</c>, which no profile path reaches, so its own events send its
+/// path, and every event of its owner's that the list's page shows (the profile made private, renamed or
+/// deleted, its details changed or cleared) sends the path of every list the account has published beside
+/// the profile's own. Nothing else is. A favourite removed, a score
 /// changed, a statistic that moved: those are a profile's content changing, and they keep the
 /// window (ADR 0029).
 /// </para>
@@ -117,11 +116,21 @@ public sealed class ProfileWithdrawals(
     internal const string ProfileSitemaps = "/sitemaps/profiles-*";
 
     /// <summary>
-    /// Every lists sitemap file, <c>/sitemaps/lists-1.xml</c> and on (ADR 0117). Each line there is a
-    /// list's address, which names its owner's profile and the list's name, so it goes wherever the
-    /// profile files go and with a list made private, renamed, deleted or hidden.
+    /// Every lists sitemap file, <c>/sitemaps/lists-1.xml</c> and on (ADR 0117). It goes with the owner's
+    /// three at-once events, as the profile files do: a list the owner withdraws on its own may be named there
+    /// for as long as the file is kept, which costs a crawler one 404 (spec §11).
     /// </summary>
     internal const string ListSitemaps = "/sitemaps/lists-*";
+
+    /// <summary>Every published list at once, for the sweep a task starts with, beside <see cref="EveryProfile"/>.</summary>
+    internal const string EveryList = "/list/*";
+
+    /// <summary>
+    /// Everything the edge can hold for one published list, under every name it has had: <c>/list/{id}/{name}</c>,
+    /// its <c>.data</c> URL and any query string. Only the id is looked up, and every id is
+    /// <see cref="PublicIdPolicy.Length"/> characters, so no list's path is the start of another's (ADR 0117).
+    /// </summary>
+    internal static string List(string listId) => $"/list/{listId}*";
 
     /// <summary>
     /// Every profile at once, for the one invalidation that is nobody's: the one a task sends as it
@@ -159,8 +168,13 @@ public sealed class ProfileWithdrawals(
     /// A public profile switched to anything that is not public. Sent at once, whatever its account
     /// has waiting: the consent act the window was closed for (ADR 0081 §3).
     /// </summary>
-    public void ProfileMadePrivate(string userId, string publicId) =>
-        Send(userId, atOnce: true, "profile made private", Profile(publicId), ProfileSitemaps, ListSitemaps);
+    /// <remarks>
+    /// With every list the account has published, whose pages it hid with it (ADR 0117). Read after the
+    /// commit, as every lookup here is.
+    /// </remarks>
+    public async Task ProfileMadePrivateAsync(string userId, string publicId) =>
+        Send(userId, atOnce: true, "profile made private",
+            [Profile(publicId), .. ListPaths(await PublishedListsAsync(userId)), ProfileSitemaps, ListSitemaps]);
 
     /// <summary>
     /// A public profile moved to a different name, or to the same name in other letter case. The edge
@@ -168,12 +182,19 @@ public sealed class ProfileWithdrawals(
     /// and the sitemap names the old address. The profile's one path covers every name
     /// (<see cref="Profile"/>). Sent at once, since the old name is free for somebody else to claim.
     /// </summary>
-    public void ProfileRenamed(string userId, string publicId) =>
-        Send(userId, atOnce: true, "profile renamed", Profile(publicId), ProfileSitemaps, ListSitemaps);
+    /// <remarks>With every list the account has published, whose pages name it by the old name (ADR 0117).</remarks>
+    public async Task ProfileRenamedAsync(string userId, string publicId) =>
+        Send(userId, atOnce: true, "profile renamed",
+            [Profile(publicId), .. ListPaths(await PublishedListsAsync(userId)), ProfileSitemaps, ListSitemaps]);
 
     /// <summary>An account whose profile was public, deleted. Sent at once.</summary>
-    public void AccountDeleted(string userId, string publicId) =>
-        Send(userId, atOnce: true, "account deleted", Profile(publicId), ProfileSitemaps, ListSitemaps);
+    /// <param name="listIds">
+    /// The lists it had published, read by <see cref="PublishedListsAsync"/> before the delete, since the delete
+    /// takes them with it (ADR 0117).
+    /// </param>
+    public void AccountDeleted(string userId, string publicId, IReadOnlyCollection<string> listIds) =>
+        Send(userId, atOnce: true, "account deleted",
+            [Profile(publicId), .. ListPaths(listIds), ProfileSitemaps, ListSitemaps]);
 
     /// <summary>
     /// A public profile's display name, avatar or bio rewritten or cleared: what its owner wrote
@@ -181,16 +202,47 @@ public sealed class ProfileWithdrawals(
     /// sitemap lists names, not what the page says, so it is left alone. Paced with the account's
     /// other withdrawals, since setting a detail and clearing it again can be repeated freely.
     /// </summary>
-    public void ProfileDetailsChanged(string userId, string publicId) =>
-        Send(userId, atOnce: false, "profile details changed", Profile(publicId));
+    /// <remarks>With every list the account has published: each page shows the handle and the picture beside it (ADR 0117).</remarks>
+    public async Task ProfileDetailsChangedAsync(string userId, string publicId) =>
+        Send(userId, atOnce: false, "profile details changed",
+            [Profile(publicId), .. ListPaths(await PublishedListsAsync(userId))]);
 
     /// <summary>
     /// The same event made by an admin: a display name, picture or bio cleared on a report (ADR 0076).
     /// Sent at once, as ADR 0081 §3 asks of a moderator's withdrawal: the owner cannot repeat an
     /// admin's clear, and what an admin takes down should not wait behind its owner's own loop.
     /// </summary>
-    public void ProfileDetailsCleared(string userId, string publicId) =>
-        Send(userId, atOnce: true, "profile details cleared by an admin", Profile(publicId));
+    public async Task ProfileDetailsClearedAsync(string userId, string publicId) =>
+        Send(userId, atOnce: true, "profile details cleared by an admin",
+            [Profile(publicId), .. ListPaths(await PublishedListsAsync(userId))]);
+
+    /// <summary>
+    /// The lists an account has published now, by their public ids: public and not hidden, whatever the
+    /// profile is, since an owner's event can be the profile going private. One made private or hidden sent
+    /// its own path when it was. Read without the request's token, for the reason
+    /// <see cref="ProfileChangedAsync"/> gives, and never failing: a lookup that fails costs the lists'
+    /// pages their window at the edge, and is logged.
+    /// </summary>
+    public async Task<IReadOnlyCollection<string>> PublishedListsAsync(string userId)
+    {
+        try
+        {
+            return await db.CustomLists
+                .AsNoTracking()
+                .Where(l => l.UserId == userId && l.Visibility == CustomListVisibility.Public && l.HiddenAt == null)
+                .Select(l => l.PublicId)
+                .ToListAsync(CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e,
+                "Could not read account {UserId}'s published lists for a withdrawal; their pages stay at the edge until their TTL runs out.",
+                userId);
+            return [];
+        }
+    }
+
+    private static IEnumerable<string> ListPaths(IEnumerable<string> listIds) => listIds.Select(List);
 
     /// <summary>
     /// A review made private or edited while it was public, or deleted or hidden by an admin
@@ -214,14 +266,14 @@ public sealed class ProfileWithdrawals(
             atOnce: withdrawal == ReviewWithdrawal.Hidden);
 
     /// <summary>
-    /// A custom list made private, renamed, edited or deleted by its owner, or hidden by an admin.
-    /// Invalidates the owner's profile, under which the list's page lives, if that profile is public now.
+    /// A custom list made private, renamed, edited or deleted by its owner, or hidden by an admin. Invalidates
+    /// the list's own page, <see cref="List"/>, if its owner's profile is public now: a list on a private
+    /// profile serves nothing to withdraw, and the profile going private sent every list's path.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The profile's one path covers the list's page and its <c>.data</c> URL, under every name the list
-    /// and its owner have had (spec §11), so an account's withdrawals still merge into one path while they
-    /// wait. The lists sitemap goes too where the list leaves it or its name in it changes.
+    /// The list's path alone (spec §11): the sitemap's list files go only with the owner's three at-once
+    /// events, and a list withdrawn on its own may be named there for as long as the file is kept.
     /// </para>
     /// <para>
     /// Paced with the owner's other withdrawals, all but the admin's hide, which goes at once (ADR 0081
@@ -229,15 +281,21 @@ public sealed class ProfileWithdrawals(
     /// publishing and withdrawing one can be repeated freely, as a review's can.
     /// </para>
     /// </remarks>
-    public Task ListWithdrawnAsync(string userId, ListWithdrawal withdrawal) =>
-        withdrawal switch
+    public async Task ListWithdrawnAsync(string userId, string listId, ListWithdrawal withdrawal)
+    {
+        var reason = withdrawal switch
         {
-            ListWithdrawal.MadePrivate => ProfileChangedAsync(userId, "list made private", atOnce: false, ListSitemaps),
-            ListWithdrawal.Renamed => ProfileChangedAsync(userId, "list renamed", atOnce: false, ListSitemaps),
-            ListWithdrawal.Edited => ProfileChangedAsync(userId, "list edited", atOnce: false),
-            ListWithdrawal.Hidden => ProfileChangedAsync(userId, "list hidden by an admin", atOnce: true, ListSitemaps),
-            _ => ProfileChangedAsync(userId, "list deleted", atOnce: false, ListSitemaps),
+            ListWithdrawal.MadePrivate => "list made private",
+            ListWithdrawal.Renamed => "list renamed",
+            ListWithdrawal.Edited => "list edited",
+            ListWithdrawal.Hidden => "list hidden by an admin",
+            _ => "list deleted",
         };
+
+        if (await OwnerIsPublicAsync(userId, reason) is null) return;
+
+        Send(userId, atOnce: withdrawal == ListWithdrawal.Hidden, reason, List(listId));
+    }
 
     /// <summary>
     /// Everything recorded about a game deleted, whatever it held. Invalidates the owner's profile
@@ -282,7 +340,16 @@ public sealed class ProfileWithdrawals(
     /// already holds it — an invalidation is owed whether or not anybody waits for the response.
     /// </para>
     /// </remarks>
-    private async Task ProfileChangedAsync(string userId, string reason, bool atOnce, params string[] alsoPaths)
+    private async Task ProfileChangedAsync(string userId, string reason, bool atOnce)
+    {
+        if (await OwnerIsPublicAsync(userId, reason) is { } publicId) Send(userId, atOnce, reason, Profile(publicId));
+    }
+
+    /// <summary>
+    /// The account's public id when its profile is public now, or null: for a private one, an account gone, or
+    /// a lookup that failed, which is logged rather than thrown, like everything after the commit.
+    /// </summary>
+    private async Task<string?> OwnerIsPublicAsync(string userId, string reason)
     {
         try
         {
@@ -292,9 +359,7 @@ public sealed class ProfileWithdrawals(
                 .Select(u => new { u.PublicId, u.ProfileVisibility })
                 .FirstOrDefaultAsync(CancellationToken.None);
 
-            if (owner is null || owner.ProfileVisibility != ProfileVisibility.Public) return;
-
-            Send(userId, atOnce, reason, [Profile(owner.PublicId), .. alsoPaths]);
+            return owner is not null && owner.ProfileVisibility == ProfileVisibility.Public ? owner.PublicId : null;
         }
         catch (Exception e)
         {
@@ -305,6 +370,7 @@ public sealed class ProfileWithdrawals(
                 "Could not look up account {UserId} after a withdrawal ({Reason}); "
                 + "their profile was not invalidated and stays at the edge until its TTL runs out.",
                 userId, reason);
+            return null;
         }
     }
 

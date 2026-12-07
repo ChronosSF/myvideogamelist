@@ -101,7 +101,7 @@ public class SitemapService(ApplicationDbContext db) : ISitemapService
             .OrderBy(l => l.Id)
             .Skip(offset)
             .Take(PageSize)
-            .Select(l => new SitemapListDto(l.User.PublicId, l.User.UserName!, l.PublicId, l.Name))
+            .Select(l => new SitemapListDto(l.PublicId, l.Name))
             .ToListAsync(cancellationToken);
     }
 

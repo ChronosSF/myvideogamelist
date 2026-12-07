@@ -21,7 +21,8 @@ namespace MyVideoGameList.Server.Controllers;
 /// </para>
 /// <para>
 /// <c>no-store</c> on everything, like every answer about one person. Published lists are read by anybody
-/// through <see cref="UsersController"/>, under their owner's profile, and only when all three gates pass.
+/// by their own id through <see cref="PublishedListsController"/>, and a profile's through
+/// <see cref="UsersController"/>, only when all three gates pass.
 /// </para>
 /// </remarks>
 [ApiController]

@@ -188,11 +188,11 @@ public class CustomListService(
         if (wasShown)
         {
             if (list.Visibility != CustomListVisibility.Public)
-                await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.MadePrivate);
+                await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.MadePrivate);
             else if (renamed)
-                await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Renamed);
+                await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Renamed);
             else if (redescribed)
-                await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Edited);
+                await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Edited);
         }
 
         var games = await GameIdsAsync(userId, list.Id, cancellationToken);
@@ -220,7 +220,7 @@ public class CustomListService(
 
         // Whatever it was when this read it, as a review's delete (ADR 0058 §1): another request of the
         // owner's can publish it between that read and the delete. Asked of the profile after the commit.
-        await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Deleted);
+        await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Deleted);
         return true;
     }
 
@@ -288,7 +288,7 @@ public class CustomListService(
             return false;
         }
 
-        if (Shown(list)) await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Edited);
+        if (Shown(list)) await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Edited);
         return true;
     }
 
@@ -323,7 +323,7 @@ public class CustomListService(
             return false;
         }
 
-        if (takesBack) await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Edited);
+        if (takesBack) await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Edited);
         return true;
     }
 

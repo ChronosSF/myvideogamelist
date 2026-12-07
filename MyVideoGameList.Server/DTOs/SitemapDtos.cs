@@ -22,8 +22,8 @@ public record SitemapSummaryDto(int Games, int Profiles, int PageSize, int Lists
 public record SitemapProfileDto(string PublicId, string UserName);
 
 /// <summary>
-/// One published list the sitemap lists: its owner's two halves of the profile's address, and its own id
-/// and name, which the page builds its address from (<c>/u/{publicId}/{userName}/lists/{listId}/{name}</c>).
+/// One published list the sitemap lists: its id and its name, which the page builds its address from,
+/// <c>/list/{listId}/{name}</c> (ADR 0117).
 /// </summary>
 /// <param name="Name">As its owner wrote it. The front end makes the address's last segment of it, as the page does.</param>
-public record SitemapListDto(string PublicId, string UserName, string ListId, string Name);
+public record SitemapListDto(string ListId, string Name);

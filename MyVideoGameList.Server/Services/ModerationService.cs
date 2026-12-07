@@ -394,7 +394,7 @@ public class ModerationService(
         // Sent once the clear has committed, and before the reports are answered, so that a failure answering
         // them cannot keep what was cleared at the edge.
         if (takesBack && account.ProfileVisibility == ProfileVisibility.Public)
-            withdrawals.ProfileDetailsCleared(account.Id, account.PublicId);
+            await withdrawals.ProfileDetailsClearedAsync(account.Id, account.PublicId);
 
         // Answered by the act, in a save of their own after it, with the dismissal's retry: a report that
         // went with its reporter's account would otherwise roll the clear back and pass for the owner's save.
@@ -437,7 +437,7 @@ public class ModerationService(
             }
 
             // Whatever it was when this read it, as a review's hide: its owner can publish it in between.
-            if (hiding) await withdrawals.ListWithdrawnAsync(list.UserId, ListWithdrawal.Hidden);
+            if (hiding) await withdrawals.ListWithdrawnAsync(list.UserId, list.PublicId, ListWithdrawal.Hidden);
 
             return true;
         }

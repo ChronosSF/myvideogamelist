@@ -1053,7 +1053,7 @@ public class ProfileWithdrawalTests
     }
 
     [Fact]
-    public void ProfileMadePrivate_EdgeThrows_LogsThePathsAsAnError()
+    public async Task ProfileMadePrivate_EdgeThrows_LogsThePathsAsAnError()
     {
         // The paths are in the log for whoever has to send them by hand.
         var logger = new ListLogger<ProfileWithdrawals>();
@@ -1061,7 +1061,7 @@ public class ProfileWithdrawalTests
             new DbContextOptionsBuilder<ApplicationDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var withdrawals = new ProfileWithdrawals(db, new ThrowingEdgeInvalidator(), logger);
 
-        withdrawals.ProfileMadePrivate("user-1", "b4kz9q2mxw7c");
+        await withdrawals.ProfileMadePrivateAsync("user-1", "b4kz9q2mxw7c");
 
         var error = Assert.Single(logger.At(LogLevel.Error));
         Assert.Contains("/u/b4kz9q2mxw7c*, /sitemaps/profiles-*, /sitemaps/lists-*", error.Message);
@@ -1278,5 +1278,101 @@ public class ProfileWithdrawalTests
         // nothing.
         Assert.Equal("/sitemaps/profiles-*", ProfileWithdrawals.ProfileSitemaps);
         Assert.Equal("/sitemaps/lists-*", ProfileWithdrawals.ListSitemaps);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // A published list has an address of its own, which the owner's events name (ADR 0117)
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>A list of the account's, stored directly: public and shown unless told otherwise.</summary>
+    private static void AddList(Site site, ApplicationUser owner, string listId, string visibility = CustomListVisibility.Public, bool hidden = false)
+    {
+        var db = site.Get<ApplicationDbContext>();
+        db.CustomLists.Add(new CustomList
+        {
+            UserId = owner.Id, PublicId = listId, Name = "Co-op", Visibility = visibility,
+            CreatedAt = Midday, UpdatedAt = Midday, PublishedAt = Midday, HiddenAt = hidden ? Midday : null,
+        });
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task UpdatePrivacy_PublicToPrivateWithPublishedLists_SendsEachPublishedListsPathBesideTheProfiles()
+    {
+        // A list made private or hidden sent its own path when it was, so only the shown ones go here.
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Public);
+        AddList(site, alice, "q9bdkhz2mx7c");
+        AddList(site, alice, "x7cq9bdkhz2m", CustomListVisibility.Private);
+        AddList(site, alice, "hz2mx7cq9bdk", hidden: true);
+
+        await site.Controller(alice).UpdatePrivacy(new UpdateProfileVisibilityDto(ProfileVisibility.Private));
+
+        AssertSent(edge, "profile made private", ProfileOf(alice), "/list/q9bdkhz2mx7c*", Sitemaps, ListSitemaps);
+    }
+
+    [Fact]
+    public async Task UpdateUserName_WithAPublishedList_SendsItsPath_ForItsPageNamesTheOwner()
+    {
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Public);
+        AddList(site, alice, "q9bdkhz2mx7c");
+
+        await site.Controller(alice).UpdateUserName(new UpdateUserNameDto("alicia"));
+
+        AssertSent(edge, "profile renamed", ProfileOf(alice), "/list/q9bdkhz2mx7c*", Sitemaps, ListSitemaps);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_WithAPublishedList_SendsTheListsPathReadBeforeTheDeleteTookIt()
+    {
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Public);
+        AddList(site, alice, "q9bdkhz2mx7c");
+
+        await site.Controller(alice).DeleteAccount(new PasswordConfirmationDto(Password));
+
+        AssertSent(edge, "account deleted", ProfileOf(alice), "/list/q9bdkhz2mx7c*", Sitemaps, ListSitemaps);
+    }
+
+    [Fact]
+    public async Task UpdateProfileDetails_ShownValueRewrittenWithAPublishedList_SendsItsPathAndNoSitemap()
+    {
+        // The list's page draws the handle and the picture beside it.
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Public);
+        AddList(site, alice, "q9bdkhz2mx7c");
+        await site.Controller(alice).UpdateProfileDetails(Shown);
+
+        await site.Controller(alice).UpdateProfileDetails(Shown with { DisplayName = "Someone else" });
+
+        AssertSent(edge, "profile details changed", ProfileOf(alice), "/list/q9bdkhz2mx7c*");
+    }
+
+    [Fact]
+    public async Task ListWithdrawnAsync_SendsTheListsOwnPathAlone_AndNothingForAListOnAPrivateProfile()
+    {
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Public);
+        var bob = await site.AccountAsync("bob", ProfileVisibility.Private);
+        var withdrawals = site.Get<ProfileWithdrawals>();
+
+        await withdrawals.ListWithdrawnAsync(alice.Id, "q9bdkhz2mx7c", ListWithdrawal.MadePrivate);
+        await withdrawals.ListWithdrawnAsync(bob.Id, "x7cq9bdkhz2m", ListWithdrawal.MadePrivate);
+
+        AssertSent(edge, "list made private", "/list/q9bdkhz2mx7c*");
+        Assert.False(Assert.Single(edge.Sent).AtOnce);
+    }
+
+    [Fact]
+    public void List_EveryAddressOfOneList_IsOnePathEndingInTheWildcard()
+    {
+        Assert.Equal("/list/q9bdkhz2mx7c*", ProfileWithdrawals.List("q9bdkhz2mx7c"));
+        Assert.Equal("/list/*", ProfileWithdrawals.EveryList);
     }
 }

@@ -721,14 +721,14 @@ public class PublicProfileServiceTests
     }
 
     [Fact]
-    public async Task GetListAsync_APublishedList_ReturnsItsGamesInItsOrderWithTheirNotesAndItsOwner()
+    public async Task GetPublishedListAsync_APublishedList_ReturnsItsGamesInItsOrderWithTheirNotesAndItsOwner()
     {
         using var db = NewDb();
         AddAccount(db, UserId, "alex", displayName: "Alex");
         AddList(db, UserId, games: [(1, 2048, "Second."), (2, 1024, null), (3, null, "Unplaced."), (4, null, null)]);
         var service = NewService(db, IgdbKnowing(Game(1, "One"), Game(2, "Two"), Game(3, "Three")));
 
-        var list = await service.GetListAsync(AlexId, ListId);
+        var list = await service.GetPublishedListAsync(ListId);
 
         Assert.NotNull(list);
         Assert.Equal(("Co-op worth finishing", "For two.", true), (list.Name, list.Description, list.IsRanked));
@@ -742,28 +742,28 @@ public class PublicProfileServiceTests
     [InlineData(CustomListVisibility.Private, ProfileVisibility.Public, false)]
     [InlineData(CustomListVisibility.Public, ProfileVisibility.Private, false)]
     [InlineData(CustomListVisibility.Public, ProfileVisibility.Public, true)]
-    public async Task GetListAsync_ShutByAnyOfItsThreeGates_IsTheSameNull(string listVisibility, string profile, bool hidden)
+    public async Task GetPublishedListAsync_ShutByAnyOfItsThreeGates_IsTheSameNull(string listVisibility, string profile, bool hidden)
     {
         using var db = NewDb();
         AddAccount(db, UserId, "alex", visibility: profile);
         AddList(db, UserId, visibility: listVisibility, hiddenAt: hidden ? Now : null);
 
-        Assert.Null(await NewService(db).GetListAsync(AlexId, ListId));
+        Assert.Null(await NewService(db).GetPublishedListAsync(ListId));
     }
 
     [Theory]
-    [InlineData(SamId, ListId)]
-    [InlineData(AlexId, "zzzzzzzzzzzz")]
-    [InlineData(AlexId, "Q9BDKHZ2MX7C")]
-    [InlineData("alex", ListId)]
-    public async Task GetListAsync_UnderAnotherIdOrOneThatCannotBeOne_IsNull(string publicId, string listId)
+    [InlineData("zzzzzzzzzzzz")]
+    [InlineData("Q9BDKHZ2MX7C")]
+    [InlineData("q9bdkhz2mx7")]
+    [InlineData("co-op")]
+    public async Task GetPublishedListAsync_AnIdNobodyHoldsOrOneThatCannotBeOne_IsNull(string listId)
     {
+        // Only the list's own id is looked up (ADR 0117): matched exactly, and never as a name.
         using var db = NewDb();
         AddAccount(db, UserId, "alex");
-        AddAccount(db, OtherUserId, "sam");
         AddList(db, UserId);
 
-        Assert.Null(await NewService(db).GetListAsync(publicId, listId));
+        Assert.Null(await NewService(db).GetPublishedListAsync(listId));
     }
 
     [Fact]
