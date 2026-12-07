@@ -29,11 +29,25 @@ export function Navbar() {
     const userMenu = useRef<HTMLDivElement>(null);
     const handleId = useId();
 
-    // Into the user menu as it opens, on its first item, as a menu button's menu is: from there the arrows
-    // move through it, Escape hands focus back to the button, and Tab leaves it closed.
+    // Which item focus goes to as the user menu opens, set only by the reader opening it from its button: a
+    // press takes it to the first item, ↑ to the last, as a menu button's menu is. From there the arrows move
+    // through it, Escape hands focus back to the button, and focus leaving it closes it. The menu reopening on
+    // its own, on a failed sign-out, leaves focus where the reader has put it since.
+    const focusOnOpen = useRef<'first' | 'last' | null>(null);
     useEffect(() => {
-        if (menuOpen) userMenu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+        if (!menuOpen || focusOnOpen.current === null) return;
+        const items = userMenu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+        const item = focusOnOpen.current === 'first' ? items?.[0] : items?.[items.length - 1];
+        focusOnOpen.current = null;
+        item?.focus();
     }, [menuOpen]);
+
+    const openUserMenu = (focus: 'first' | 'last') => {
+        setMainMenuOpen(false);
+        setSearchOpen(false);
+        focusOnOpen.current = focus;
+        setMenuOpen(true);
+    };
 
     // The main menu carries the nav links below md, where the row has no room for them.
     const [mainMenuOpen, setMainMenuOpen] = useState(false);
@@ -236,14 +250,32 @@ export function Navbar() {
                             {authLoading ? (
                                 <div className="navbar-auth-placeholder sm:ml-2" />
                             ) : user ? (
-                                <div className="relative shrink-0 sm:ml-2">
+                                <div
+                                    className="relative shrink-0 sm:ml-2"
+                                    onBlur={event => {
+                                        // Closed once focus has gone somewhere outside the button and the menu,
+                                        // after the browser has moved it, never as the key that moves it is
+                                        // pressed: an item taken out of the page first leaves a browser nowhere
+                                        // to move on from. Focus going nowhere, on a press of the page, is the
+                                        // overlay's to close.
+                                        if (menuOpen && event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) {
+                                            setMenuOpen(false);
+                                        }
+                                    }}
+                                >
                                     <button
                                         ref={userMenuButton}
                                         className="navbar-user-btn"
-                                        onClick={() => {
-                                            setMainMenuOpen(false);
-                                            setSearchOpen(false);
-                                            setMenuOpen(o => !o);
+                                        onClick={() => (menuOpen ? setMenuOpen(false) : openUserMenu('first'))}
+                                        onKeyDown={event => {
+                                            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                                            if (menuOpen) {
+                                                // Already open, so no effect runs: into it from here.
+                                                moveMenuFocus(event, userMenu.current);
+                                                return;
+                                            }
+                                            event.preventDefault();
+                                            openUserMenu(event.key === 'ArrowDown' ? 'first' : 'last');
                                         }}
                                         aria-haspopup="true"
                                         aria-expanded={menuOpen}
@@ -273,8 +305,6 @@ export function Navbar() {
                                                         event.preventDefault();
                                                         setMenuOpen(false);
                                                         userMenuButton.current?.focus();
-                                                    } else if (event.key === 'Tab') {
-                                                        setMenuOpen(false);
                                                     } else {
                                                         moveMenuFocus(event, userMenu.current);
                                                     }

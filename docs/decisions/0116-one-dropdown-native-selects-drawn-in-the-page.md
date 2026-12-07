@@ -14,7 +14,7 @@ colours and font there. The trial site and master computed the same styles; ever
 
 Looking for the rest found fifteen places that open a list of choices, built four ways and sharing nothing:
 
-- **Fourteen native selects**: the list picker's two (0084), the browse page's six filters (0032), the
+- **Eighteen native selects**: the list picker's two (0084), the browse page's six filters (0032), the
   lists page's sort, the playthrough and review forms' four, the import review's two, and the admin page's
   three. Each opened the system's list.
 - **Two checkbox panels**, the lists page's platform and tag filters, one a copy of the other in classes of

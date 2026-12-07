@@ -417,19 +417,44 @@ describe('Navbar user menu', () => {
         expect(item('My Profile')).toHaveFocus();
     });
 
-    it('keeps its items out of the tab order, so Tab leaves it, and closes it', async () => {
+    it('keeps its items out of the tab order, so Tab leaves it, and closes once focus has left', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+        // The page after the bar, where Tab goes next.
+        const after = document.body.appendChild(document.createElement('button'));
+        after.textContent = 'After the bar';
+        const button = screen.getByRole('button', { name: 'User menu' });
+
+        try {
+            await actor.click(button);
+            for (const item of screen.getAllByRole('menuitem')) expect(item).toHaveAttribute('tabindex', '-1');
+
+            await actor.tab();
+
+            expect(after).toHaveFocus();
+            expect(button).toHaveAttribute('aria-expanded', 'false');
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        } finally {
+            after.remove();
+        }
+    });
+
+    it('opens from its button on ↓ at its first item and on ↑ at its last', async () => {
         authAnswered(ALEX);
         const actor = userEvent.setup();
         renderNavbar();
         const button = screen.getByRole('button', { name: 'User menu' });
 
-        await actor.click(button);
-        for (const item of screen.getAllByRole('menuitem')) expect(item).toHaveAttribute('tabindex', '-1');
+        button.focus();
+        await actor.keyboard('{ArrowDown}');
+        expect(button).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('menuitem', { name: 'My Profile' })).toHaveFocus();
 
-        await actor.tab();
-
-        expect(button).toHaveAttribute('aria-expanded', 'false');
-        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        await actor.keyboard('{Escape}');
+        expect(button).toHaveFocus();
+        await actor.keyboard('{ArrowUp}');
+        expect(screen.getByRole('menuitem', { name: 'Sign Out' })).toHaveFocus();
     });
 
     it('closes on Escape from an item and hands focus back to its button', async () => {

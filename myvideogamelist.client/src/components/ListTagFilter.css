@@ -1,7 +1,8 @@
 @reference "../index.css";
 
-/* The platform filter's look, in classes of its own so that this one does not change when that one is
-   restyled. */
+/* The platform filter's look, drawn as it is from the shared dropdown utilities (`menu-panel`, `menu-item`,
+   `menu-heading` in index.css, ADR 0116): a change to those changes both filters and every other dropdown.
+   Only the button, the tag's colour and the count are this filter's own. */
 
 .list-tag-filter {
     position: relative;

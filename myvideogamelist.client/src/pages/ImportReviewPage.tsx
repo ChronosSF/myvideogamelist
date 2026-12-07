@@ -561,7 +561,7 @@ export function ImportReviewPage() {
                                                         }]);
                                                     }}
                                                 >
-                                                    <option value="" disabled>Choose a list</option>
+                                                    <option value="" disabled hidden>Choose a list</option>
                                                     {LIST_IDS.map(id => (
                                                         <option key={id} value={id}>{label(id)}</option>
                                                     ))}
