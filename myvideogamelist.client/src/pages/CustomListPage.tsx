@@ -60,8 +60,10 @@ export function meta({ loaderData, error }: Route.MetaArgs) {
 
     const { list, site } = loaderData;
     const title = `${list.name}, a list by ${list.owner.userName} - MyVideoGameList`;
-    const description = list.description?.replace(/\s+/g, ' ').slice(0, 200)
-        ?? `${formatCountOf(list.total, 'game', 'games')} chosen by ${list.owner.userName} on MyVideoGameList.`;
+    // Cut by characters, as the address is, never through a letter outside the basic plane.
+    const description = list.description !== null
+        ? Array.from(list.description.replace(/\s+/g, ' ')).slice(0, 200).join('')
+        : `${formatCountOf(list.total, 'game', 'games')} chosen by ${list.owner.userName} on MyVideoGameList.`;
 
     // A list with nothing on it is not worth a place in an index, and the sitemap leaves it out by the same
     // test, its total, so the two cannot disagree (ADR 0036 §4).

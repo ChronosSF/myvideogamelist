@@ -4,12 +4,14 @@ import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { GameSearchPicker } from '@/components/GameSearchPicker';
 import { ListDetailsForm } from '@/components/ListDetailsForm';
+import { ListEditorSection } from '@/components/ListEditorSection';
 import { ListVisibilityCard } from '@/components/ListVisibilityCard';
 import { LoadingState } from '@/components/LoadingState';
 import { OwnListGameRow } from '@/components/OwnListGameRow';
 import { ReorderAnnouncer } from '@/components/ReorderAnnouncer';
 import { SkeletonLine } from '@/components/SkeletonLine';
 import { useAuth } from '@/hooks/useAuth';
+import type { ListWriteResult } from '@/contexts/CustomListsContext';
 import { useCustomLists } from '@/hooks/useCustomLists';
 import { useOwnList } from '@/hooks/useOwnList';
 import { useReorder } from '@/hooks/useReorder';
@@ -33,16 +35,6 @@ export function meta() {
         { title: 'Your list - MyVideoGameList' },
         NOINDEX,
     ];
-}
-
-/** A section of the editor: a kicker over a heavy rule, then what it holds. */
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-    return (
-        <section className="rule-heavy pt-5 mt-10">
-            <h2 className="type-display text-xl text-fg-strong mb-5">{title}</h2>
-            {children}
-        </section>
-    );
 }
 
 /**
@@ -76,19 +68,22 @@ export function OwnListPage() {
     });
     const shown = reorder.order.flatMap(id => byId.get(id) ?? []);
 
-    /** Saves the list's words and visibility together, through the provider, and keeps the editor's copy in step. */
-    const save = async (details: ListDetails): Promise<string | null> => {
+    /**
+     * Saves the list's words and visibility together, through the provider, and keeps the editor's copy in step.
+     * Resolves with the list as the server saved it, its words tidied, which the details form takes back.
+     */
+    const save = async (details: ListDetails): Promise<ListWriteResult> => {
         const result = await lists.updateList(listId, details);
-        if (result.ok) {
-            own.setList(result.list);
-            return null;
-        }
-        if (result.gone) reload();
-        return result.error;
+        if (result.ok) own.setList(result.list);
+        else if (result.gone) reload();
+        return result;
     };
 
-    const changeVisibility = (visibility: CustomListVisibility) =>
-        list === null ? Promise.resolve(null) : save({ name: list.name, description: list.description, isRanked: list.isRanked, visibility });
+    const changeVisibility = async (visibility: CustomListVisibility) => {
+        if (list === null) return null;
+        const result = await save({ name: list.name, description: list.description, isRanked: list.isRanked, visibility });
+        return result.ok ? null : result.error;
+    };
 
     const remove = async () => {
         setDeleteError(null);
@@ -127,23 +122,24 @@ export function OwnListPage() {
 
             {list !== null && data !== null && (
                 <>
-                    <h1 className="type-display text-3xl sm:text-4xl text-fg-strong text-balance">{list.name}</h1>
+                    {/* Under the lists' own title, the layout's one h1. */}
+                    <h2 className="type-display text-3xl sm:text-4xl text-fg-strong text-balance">{list.name}</h2>
                     <p className="mt-2 type-meta text-sm text-fg-faint">
                         {formatCountOf(list.gameIds.length, 'game', 'games')}
                         {list.isRanked && ' · Ranked'}
                     </p>
 
-                    <Section title="About it">
+                    <ListEditorSection title="About it">
                         {/* Keyed on the list, so another list's editor starts from its own words; a save here
                             keeps the form, and its "Saved.", where it is. */}
                         <ListDetailsForm key={list.listId} list={list} onSave={save} />
-                    </Section>
+                    </ListEditorSection>
 
-                    <Section title="Publishing">
+                    <ListEditorSection title="Publishing">
                         <ListVisibilityCard list={list} onChange={changeVisibility} />
-                    </Section>
+                    </ListEditorSection>
 
-                    <Section title="Its games">
+                    <ListEditorSection title="Its games">
                         {list.gameIds.length < MAX_GAMES_PER_LIST ? (
                             <GameSearchPicker
                                 name={`Add a game to ${list.name}`}
@@ -201,9 +197,9 @@ export function OwnListPage() {
                                 </ol>
                             </>
                         )}
-                    </Section>
+                    </ListEditorSection>
 
-                    <Section title="Delete it">
+                    <ListEditorSection title="Delete it">
                         {confirmingDelete ? (
                             <div className="flex flex-wrap items-center gap-3">
                                 <p className="text-sm text-fg-soft">The list and every note on it go for good. Your games stay where they are.</p>
@@ -220,7 +216,7 @@ export function OwnListPage() {
                             </button>
                         )}
                         {deleteError !== null && <p className="mt-2 text-sm text-danger-300" role="alert">{deleteError}</p>}
-                    </Section>
+                    </ListEditorSection>
                 </>
             )}
         </div>

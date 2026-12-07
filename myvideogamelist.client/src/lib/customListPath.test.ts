@@ -21,6 +21,14 @@ describe('listSlug', () => {
         expect(slug.length).toBeLessThanOrEqual(60);
         expect(slug.endsWith('-')).toBe(false);
     });
+
+    it('is cut between letters outside the basic plane, never through one, so its address can be built', () => {
+        // Within the server's 80 UTF-16 units; 60 units in, a cut by units would split the 29th of these.
+        const name = `ab ${'\u{20000}'.repeat(38)}`;
+
+        expect(Array.from(listSlug(name))).toHaveLength(41);
+        expect(() => customListPath({ listId: 'q9bdkhz2mx7c', name })).not.toThrow();
+    });
 });
 
 describe('customListPath', () => {

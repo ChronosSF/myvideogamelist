@@ -72,15 +72,17 @@ third, members' lists, comes with step three.
 The price of the short address is that no path a profile sends reaches it, so four things name it, each after
 its commit and none able to fail the write (spec §11):
 
-- **The list's own events** send `/list/{listId}*`: made private, renamed, deleted, or edited while shown (a
+- **The list's own events** send `/list/{listId}*`, and the owner's profile's path beside it, whose lists section
+  shows the list's name, description and first covers: made private, renamed, deleted, or edited while shown (a
   description or a note rewritten or cleared, or a game taken off), paced (0081); an admin's hide at once.
   Writing a description or a note where there was none, adding a game, and a new order take nothing back and
   send nothing. Making a list private is paced too, unlike a profile, because publishing a list is not limited
   and can be repeated freely, as a review can. Nothing is sent for a list on a private profile, which serves
   nothing and whose going private already named it.
 - **The owner's events** send the path of every list the account has published now (public and not hidden)
-  beside the profile's own: the profile made private or renamed, the account deleted, and its display name,
-  picture or bio changed or cleared, which the list's page shows beside the handle. The deletion reads them
+  beside the profile's own: the profile made private or renamed, the account deleted, and its display name or
+  picture changed or cleared, which the list's page shows beside the handle; a bio, which it does not show, sends
+  the profile's path alone. The deletion reads them
   before the delete takes them. With a cap of three that is at most three more paths an event.
 - **A task's start** sends `/list/*` beside `/u/*`, and the lists sitemap files beside the profile files: an
   owner's at-once event that sends them can be waiting in the queue of a task that died, which is why the

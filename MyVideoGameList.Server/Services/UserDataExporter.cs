@@ -375,7 +375,9 @@ public class UserDataExporter(ApplicationDbContext db, TimeProvider clock) : IUs
             .Select(r => new ContentReportExportDto(
                 r.Review != null
                     ? r.Review.User.ProfileVisibility == ProfileVisibility.Public ? r.Review.User.UserName : null
-                    : r.ProfileUser!.ProfileVisibility == ProfileVisibility.Public ? r.ProfileUser.UserName : null,
+                    : r.CustomList != null
+                        ? r.CustomList.User.ProfileVisibility == ProfileVisibility.Public ? r.CustomList.User.UserName : null
+                        : r.ProfileUser!.ProfileVisibility == ProfileVisibility.Public ? r.ProfileUser.UserName : null,
                 r.Review != null ? r.Review.Entry.GameId : null,
                 r.Reason,
                 r.Note,

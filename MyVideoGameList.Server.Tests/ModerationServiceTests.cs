@@ -622,7 +622,7 @@ public class ModerationServiceTests : IDisposable
         var sent = Assert.Single(edge.Sent);
         Assert.Equal("list hidden by an admin", sent.Reason);
         Assert.True(sent.AtOnce);
-        Assert.Equal([$"/list/{list.PublicId}*"], sent.Paths);
+        Assert.Equal([$"/list/{list.PublicId}*", $"/u/{alex.PublicId}*"], sent.Paths);
 
         // In the hidden list, until an admin shows it again; its words untouched throughout.
         var hidden = Assert.Single((await Moderation.GetQueueAsync()).HiddenLists);

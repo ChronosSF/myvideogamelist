@@ -1354,7 +1354,22 @@ public class ProfileWithdrawalTests
     }
 
     [Fact]
-    public async Task ListWithdrawnAsync_SendsTheListsOwnPathAlone_AndNothingForAListOnAPrivateProfile()
+    public async Task UpdateProfileDetails_OnlyTheBioRewrittenWithAPublishedList_SendsTheProfileAlone()
+    {
+        // The list's page draws no bio.
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Public);
+        AddList(site, alice, "q9bdkhz2mx7c");
+        await site.Controller(alice).UpdateProfileDetails(Shown);
+
+        await site.Controller(alice).UpdateProfileDetails(Shown with { Bio = "Mostly strategy." });
+
+        AssertSent(edge, "profile details changed", ProfileOf(alice));
+    }
+
+    [Fact]
+    public async Task ListWithdrawnAsync_SendsTheListsPathAndItsOwnersProfile_AndNothingForAListOnAPrivateProfile()
     {
         var edge = new RecordingEdgeInvalidator();
         using var site = new Site(edge);
@@ -1365,7 +1380,8 @@ public class ProfileWithdrawalTests
         await withdrawals.ListWithdrawnAsync(alice.Id, "q9bdkhz2mx7c", ListWithdrawal.MadePrivate);
         await withdrawals.ListWithdrawnAsync(bob.Id, "x7cq9bdkhz2m", ListWithdrawal.MadePrivate);
 
-        AssertSent(edge, "list made private", "/list/q9bdkhz2mx7c*");
+        // The profile's lists section shows the list too.
+        AssertSent(edge, "list made private", "/list/q9bdkhz2mx7c*", ProfileOf(alice));
         Assert.False(Assert.Single(edge.Sent).AtOnce);
     }
 

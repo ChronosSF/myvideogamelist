@@ -749,13 +749,15 @@ public class UserDataExporterTests
         string? profileUserId = null,
         string reason = ReportReason.Spam,
         string? note = null,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        int? customListId = null)
     {
         db.ContentReports.Add(new ContentReport
         {
             UserId = reporterId,
             ReviewId = reviewId,
             ProfileUserId = profileUserId,
+            CustomListId = customListId,
             Reason = reason,
             Note = note,
             CreatedAt = createdAt ?? Now,
@@ -800,6 +802,28 @@ public class UserDataExporterTests
 
         Assert.All(export.Reports, report => Assert.Null(report.UserName));
         Assert.Equal([null, 21], export.Reports.Select(r => r.GameId).Order());
+    }
+
+    [Fact]
+    public async Task ExportAsync_AReportOfAPublishedList_NamesItsOwnerAndTheList()
+    {
+        using var db = NewDb();
+        AddAccount(db, UserId, "mine@test.local");
+        AddAccount(db, OtherUserId, "theirs@test.local", userName: "alex", profileVisibility: ProfileVisibility.Public);
+        var list = new CustomList
+        {
+            UserId = OtherUserId, PublicId = "x7cq9bdkhz2m", Name = "Theirs",
+            Visibility = CustomListVisibility.Public, CreatedAt = Now, UpdatedAt = Now, PublishedAt = Now,
+        };
+        db.CustomLists.Add(list);
+        db.SaveChanges();
+        AddReport(db, UserId, customListId: list.Id, reason: ReportReason.Abuse);
+
+        var export = await NewExporter(db).ExportAsync(UserId, default);
+
+        Assert.Equal(
+            [new ContentReportExportDto("alex", null, ReportReason.Abuse, null, Now, "x7cq9bdkhz2m")],
+            export.Reports);
     }
 
     [Fact]

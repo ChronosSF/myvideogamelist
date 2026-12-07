@@ -176,8 +176,9 @@ public class CustomListServiceTests
 
         var sent = Assert.Single(edge.Sent);
         Assert.Equal("list made private", sent.Reason);
-        // Its own address, not its owner's profile's, and no sitemap: a crawler pays one 404 for that (spec §11).
-        Assert.Equal([$"/list/{list.ListId}*"], sent.Paths);
+        // Its own address and its owner's profile, whose lists section shows it, and no sitemap: a crawler pays one
+        // 404 for that (spec §11).
+        Assert.Equal([$"/list/{list.ListId}*", "/u/b4kz9q2mxw7c*"], sent.Paths);
         Assert.False(sent.AtOnce);
     }
 
@@ -194,7 +195,7 @@ public class CustomListServiceTests
 
         var sent = Assert.Single(edge.Sent);
         Assert.Equal("list renamed", sent.Reason);
-        Assert.Equal([$"/list/{list.ListId}*"], sent.Paths);
+        Assert.Equal([$"/list/{list.ListId}*", "/u/b4kz9q2mxw7c*"], sent.Paths);
     }
 
     [Fact]
@@ -366,6 +367,23 @@ public class CustomListServiceTests
         Assert.Equal(1024, read.Games[0].Position);
         Assert.Null(await service.GetListAsync(OtherUserId, list.ListId));
         Assert.Null(await service.GetListAsync(UserId, "not-an-id"));
+    }
+
+    [Fact]
+    public async Task SetPositionsAsync_MovesTheListsMomentOnlyForAnOrderNamingAGameOnIt()
+    {
+        using var db = NewDb();
+        var clock = new MovingClock(Now);
+        var service = NewService(db, clock: clock);
+        var list = await CreateAsync(service, gameId: 1);
+
+        // A stale tab's order, for a game taken off since: nothing moves, so nothing was updated.
+        clock.Now = Now.AddDays(1);
+        Assert.True(await service.SetPositionsAsync(UserId, list.ListId, [new PositionDto(2, 1024)]));
+        Assert.Equal(Now, (await db.CustomLists.AsNoTracking().SingleAsync()).UpdatedAt);
+
+        Assert.True(await service.SetPositionsAsync(UserId, list.ListId, [new PositionDto(1, 1024)]));
+        Assert.Equal(Now.AddDays(1), (await db.CustomLists.AsNoTracking().SingleAsync()).UpdatedAt);
     }
 
     [Fact]

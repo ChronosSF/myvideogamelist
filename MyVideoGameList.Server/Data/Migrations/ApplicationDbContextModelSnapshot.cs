@@ -540,6 +540,8 @@ namespace MyVideoGameList.Server.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_CustomLists_PublicId", "\"PublicId\" ~ '^[0123456789bcdfghjkmnpqrstvwxyz]{12}$'");
 
+                            t.HasCheckConstraint("CK_CustomLists_Published", "\"Visibility\" <> 'public' OR \"PublishedAt\" IS NOT NULL");
+
                             t.HasCheckConstraint("CK_CustomLists_Visibility", "\"Visibility\" IN ('public', 'private')");
                         });
                 });

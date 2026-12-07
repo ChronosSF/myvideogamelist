@@ -71,8 +71,9 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         await (await stranger.GetAsync(address)).ExpectAsync(HttpStatusCode.NotFound);
         var invalidation = Assert.Single(api.Edge.SentSince(sent));
         Assert.Equal("list made private", invalidation.Reason);
-        // Its own address, which no path of the profile's reaches (ADR 0117).
-        Assert.Equal([$"/list/{list.ListId}*"], invalidation.Paths);
+        // Its own address, which no path of the profile's reaches, and the profile's, whose lists section showed it
+        // (ADR 0117).
+        Assert.Equal([$"/list/{list.ListId}*", $"/u/{account.PublicId}*"], invalidation.Paths);
     }
 
     [Fact]

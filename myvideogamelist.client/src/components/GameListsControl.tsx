@@ -1,7 +1,7 @@
 import { useContext, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { CustomListsContext } from '@/contexts/CustomListsContext';
-import { opensFromEnd } from '@/lib/menuPlacement';
+import { fixedPlaceBeside } from '@/lib/menuPlacement';
 import { LIST_NAME_MAX } from '@/types/customList';
 
 /** A heroicon's path: a list with a plus beside it. */
@@ -60,16 +60,19 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
         buttonRef.current?.focus();
     };
 
-    // A fixed panel stays where it was put while the page moves under it, so a scroll or a resize closes it,
-    // as a native select's list does.
+    // A fixed panel stays where it was put while the page moves under it, so it follows its button on a scroll
+    // or a resize. Never closed by one: on a phone, the field that takes the focus scrolls the page to show
+    // itself, and the keyboard that opens for it can resize the page, which would close the form being opened.
     useEffect(() => {
         if (!open) return;
-        const dismiss = () => setOpen(false);
-        window.addEventListener('scroll', dismiss, { passive: true });
-        window.addEventListener('resize', dismiss);
+        const follow = () => {
+            if (buttonRef.current !== null) setPlace(fixedPlaceBeside(buttonRef.current));
+        };
+        window.addEventListener('scroll', follow, { passive: true });
+        window.addEventListener('resize', follow);
         return () => {
-            window.removeEventListener('scroll', dismiss);
-            window.removeEventListener('resize', dismiss);
+            window.removeEventListener('scroll', follow);
+            window.removeEventListener('resize', follow);
         };
     }, [open]);
 
@@ -78,13 +81,7 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
             onSignIn();
             return;
         }
-        if (!open && buttonRef.current !== null) {
-            const rect = buttonRef.current.getBoundingClientRect();
-            const top = rect.bottom + 8;
-            setPlace(opensFromEnd(buttonRef.current)
-                ? { top, right: window.innerWidth - rect.right }
-                : { top, left: rect.left });
-        }
+        if (!open && buttonRef.current !== null) setPlace(fixedPlaceBeside(buttonRef.current));
         setOpen(current => !current);
         setNaming(false);
         setCreateError(null);
@@ -180,7 +177,7 @@ export function GameListsControl({ gameId, gameTitle, authLoading, signedOut, on
                                                 />
                                                 <span className="min-w-0 flex-1 truncate">{list.name}</span>
                                                 <span className="type-meta text-xs text-fg-faint">
-                                                    {list.visibility === 'public' ? 'Public' : 'Private'}
+                                                    {list.hidden ? 'Hidden' : list.visibility === 'public' ? 'Public' : 'Private'}
                                                 </span>
                                             </label>
                                         </li>

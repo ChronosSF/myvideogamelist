@@ -1,10 +1,14 @@
 import { useId, useState, type FormEvent } from 'react';
+import type { ListWriteResult } from '@/contexts/CustomListsContext';
 import { LIST_DESCRIPTION_MAX, LIST_NAME_MAX, type ListDetails, type OwnList } from '@/types/customList';
 
 interface ListDetailsFormProps {
     list: OwnList;
-    /** Saves the words and the ranking with the list's visibility as it is; resolves the sentence to show on a refusal. */
-    onSave: (details: ListDetails) => Promise<string | null>;
+    /**
+     * Saves the words and the ranking with the list's visibility as it is; resolves with the list as saved, or the
+     * sentence to show on a refusal.
+     */
+    onSave: (details: ListDetails) => Promise<ListWriteResult>;
 }
 
 /**
@@ -12,7 +16,9 @@ interface ListDetailsFormProps {
  * card below it, which sends these three as they are saved.
  *
  * Held as the reader types and saved together, as the profile's details are: a refusal comes back beside
- * the form, and nothing is saved until the reader asks.
+ * the form, and nothing is saved until the reader asks. A save puts back the words as the server kept them,
+ * trimmed and their spaces folded, so the form has nothing left to save and says it saved; a field typed in
+ * while the save was out keeps what was typed.
  */
 export function ListDetailsForm({ list, onSave }: ListDetailsFormProps) {
     const [name, setName] = useState(list.name);
@@ -33,10 +39,16 @@ export function ListDetailsForm({ list, onSave }: ListDetailsFormProps) {
         setSaving(true);
         setError(null);
         setSaved(false);
-        const problem = await onSave({ name, description: description.trim() === '' ? null : description, isRanked, visibility: list.visibility });
+        const result = await onSave({ name, description: description.trim() === '' ? null : description, isRanked, visibility: list.visibility });
         setSaving(false);
-        if (problem === null) setSaved(true);
-        else setError(problem);
+        if (!result.ok) {
+            setError(result.error);
+            return;
+        }
+        setName(current => (current === name ? result.list.name : current));
+        setDescription(current => (current === description ? result.list.description ?? '' : current));
+        setIsRanked(current => (current === isRanked ? result.list.isRanked : current));
+        setSaved(true);
     };
 
     return (

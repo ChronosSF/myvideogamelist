@@ -8,7 +8,7 @@
  * owner edits at `/lists/own/{listId}`, which no cache keeps.
  */
 
-/** The longest the name part of an address gets: enough to read, short enough to share. */
+/** The longest the name part of an address gets, in characters: enough to read, short enough to share. */
 const SLUG_MAX = 60;
 
 /**
@@ -25,7 +25,10 @@ export function listSlug(name: string): string {
         .replace(/[^\p{L}\p{N}]+/gu, '-')
         .replace(/^-+|-+$/g, '');
 
-    return words.length <= SLUG_MAX ? words : words.slice(0, SLUG_MAX).replace(/-+$/, '');
+    // Cut by characters, never by UTF-16 units: half of a letter outside the basic plane is a lone surrogate,
+    // which encodeURIComponent refuses with a throw, and every page that draws the list's link with it.
+    const letters = Array.from(words);
+    return letters.length <= SLUG_MAX ? words : letters.slice(0, SLUG_MAX).join('').replace(/-+$/, '');
 }
 
 /** The two parts of a list's own address. */

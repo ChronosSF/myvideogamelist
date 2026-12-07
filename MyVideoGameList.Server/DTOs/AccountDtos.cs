@@ -230,7 +230,7 @@ public record ReviewExportDto(
 /// carries one.
 /// </remarks>
 /// <param name="UserName">
-/// Whose review or profile it is, while their profile is public; null once it is not. The user reported
+/// Whose review, profile or list it is, while their profile is public; null once it is not. The user reported
 /// it while it was published, and a private profile says no more to them than to anybody else, its name
 /// since a rename included (ADR 0027 §7).
 /// </param>

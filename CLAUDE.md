@@ -486,9 +486,10 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   id is looked up and `customListPath` builds every address. **`/list/…` is not `/lists…`**: the edge passes
   `/lists*`, the owner's pages, through uncached and keeps a published list like any other page, so leave that
   pattern as it is. The page is `CACHE_PROFILE` and anonymous, and no profile path reaches it: a list's own
-  withdrawal sends `/list/{listId}*` (`ProfileWithdrawals.ListWithdrawnAsync`), and every owner's event the page
-  shows (made private, renamed, deleted, a display name, picture or bio changed or cleared) sends each published
-  list's path beside the profile's, read through `PublishedListsAsync`, before the delete for a deletion. A new
+  withdrawal sends `/list/{listId}*` beside the owner's profile, whose lists section shows it
+  (`ProfileWithdrawals.ListWithdrawnAsync`), and every owner's event the page shows (made private, renamed,
+  deleted, a display name or picture changed or cleared, never a bio) sends each published list's path beside the
+  profile's, read through `PublishedListsAsync`, before the delete for a deletion. A new
   such event owes the same. The limits and the cap, three and none for an admin, are `CustomListPolicy`'s,
   mirrored in `@/types/customList`. The owner's API is `api/custom-lists`; `api/lists` is the statuses. See
   `specs/custom-lists.md` and `docs/decisions/0117-*`.

@@ -83,6 +83,36 @@ describe('OwnListPage', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('could not be taken off');
     });
 
+    it('takes back the words as the server tidied them, so a save says it saved and leaves nothing to save', async () => {
+        stubApi({
+            'GET /api/custom-lists': () => json({ lists: [summary()], cap: 3 }),
+            [`GET /api/custom-lists/${LIST}`]: () => json(detail()),
+            [`PUT /api/custom-lists/${LIST}`]: () => json(summary({ name: 'Co-op games' })),
+        });
+        drawn();
+
+        const name = await screen.findByLabelText('Name');
+        await userEvent.clear(name);
+        await userEvent.type(name, 'Co-op games ');
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        expect(await screen.findByText('Saved.')).toBeInTheDocument();
+        expect(name).toHaveValue('Co-op games');
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it('draws the list\'s name under the lists\' own title, the page\'s one first-level heading', async () => {
+        stubApi({
+            'GET /api/custom-lists': () => json({ lists: [summary()], cap: 3 }),
+            [`GET /api/custom-lists/${LIST}`]: () => json(detail()),
+        });
+        drawn();
+
+        expect(await screen.findByRole('heading', { level: 2, name: 'Co-op' })).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 3, name: 'About it' })).toBeInTheDocument();
+    });
+
     it('says, where a list is made public, that nobody can see it while the profile is private, and offers the change', async () => {
         stubApi({
             'GET /api/custom-lists': () => json({ lists: [summary({ visibility: 'public' })], cap: 3 }),

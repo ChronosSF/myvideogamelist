@@ -276,9 +276,9 @@ public class UserController(
 
         // Decided from the state before the save, as every withdrawal is: only a value the page has
         // shown can be taken back.
-        var takesBack = TakesBack(user.DisplayName, displayName)
-            || TakesBack(user.AvatarUrl, avatarUrl)
-            || TakesBack(user.Bio, bio);
+        // The name and the picture are drawn on every published list's page too; the bio is not (ADR 0117).
+        var besideHandle = TakesBack(user.DisplayName, displayName) || TakesBack(user.AvatarUrl, avatarUrl);
+        var takesBack = besideHandle || TakesBack(user.Bio, bio);
 
         user.DisplayName = displayName;
         user.AvatarUrl = avatarUrl;
@@ -288,7 +288,7 @@ public class UserController(
         if (!saved.Succeeded) return NotSaved(saved);
 
         if (takesBack && user.ProfileVisibility == ProfileVisibility.Public)
-            await withdrawals.ProfileDetailsChangedAsync(user.Id, user.PublicId);
+            await withdrawals.ProfileDetailsChangedAsync(user.Id, user.PublicId, besideHandle);
 
         return Ok(Profile(user));
 

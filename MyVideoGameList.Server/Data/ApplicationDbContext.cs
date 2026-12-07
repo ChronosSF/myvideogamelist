@@ -847,6 +847,10 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 
             // Every id the length and alphabet PublicIdPolicy says, as a profile's is held.
             t.HasCheckConstraint("CK_CustomLists_PublicId", PublicIdPolicy.CheckConstraintSql);
+
+            // A public list was stamped the first time it was made public, so every public read can carry the
+            // moment without a fallback that would date it to the year one.
+            t.HasCheckConstraint("CK_CustomLists_Published", "\"Visibility\" <> 'public' OR \"PublishedAt\" IS NOT NULL");
         });
 
         // The admin page's list of hidden lists, as the reviews' has. Partial, so it holds only those.

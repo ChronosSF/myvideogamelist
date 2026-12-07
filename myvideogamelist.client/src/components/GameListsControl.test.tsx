@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { GameListsControl } from '@/components/GameListsControl';
@@ -86,6 +86,25 @@ describe('GameListsControl', () => {
 
         expect(screen.queryByRole('button', { name: 'New list' })).not.toBeInTheDocument();
         expect(screen.getByText('You have 3 lists, as many as an account can hold.')).toBeInTheDocument();
+    });
+
+    it('says a list an admin hid is hidden, not public', async () => {
+        draw(lists({ lists: [{ ...list('q9bdkhz2mx7c', 'Co-op', [], 'public'), hidden: true }] }));
+
+        await userEvent.click(screen.getByRole('button', { name: 'Put on a list of your own' }));
+
+        expect(screen.getByRole('checkbox', { name: /Co-op/ }).closest('label')).toHaveTextContent('Hidden');
+    });
+
+    it('stays open as the page scrolls or resizes under it, as a phone does when its field takes the focus', async () => {
+        draw(lists());
+
+        await userEvent.click(screen.getByRole('button', { name: 'Put on a list of your own' }));
+        await userEvent.click(screen.getByRole('button', { name: 'New list' }));
+        fireEvent.scroll(window);
+        fireEvent(window, new Event('resize'));
+
+        expect(screen.getByLabelText('A new list, with Portal 2 on it')).toHaveFocus();
     });
 
     it('closes on Escape and gives the focus back to its button', async () => {

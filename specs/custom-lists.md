@@ -110,7 +110,8 @@ works and a shared link that answers 404.
 
 `PublishedAt` is stamped the first time a list is made public and never again. It is what "newest"
 means everywhere in §10, and it is immutable so that a cursor can be built on it (0028 §7): making a
-list private and public again does not move it to the front.
+list private and public again does not move it to the front. A public list always has it, which
+`CK_CustomLists_Published` holds.
 
 ## 7. Addresses and pages
 
@@ -237,7 +238,9 @@ The published page is kept at the edge as a profile is, so what leaves a list ha
 It is not under its owner's `/u/{publicId}` (§7), so no path a profile sends today reaches it, and
 four things have to name it. Each is sent after its commit, and none can fail the write.
 
-**The list's own events** send `/list/{listId}*`:
+**The list's own events** send `/list/{listId}*`, and its owner's profile's own path, `/u/{publicId}*`,
+beside it, since the profile's lists section (§10.4) shows the list's name, description and first covers
+for as long as the profile is kept:
 
 | Event | Sent |
 |---|---|
@@ -250,7 +253,8 @@ list that is public and not hidden now: one made private or hidden sent its own 
 
 **The owner's events** send the path of every list the account has published, beside the profile's
 own: the profile made private, the account renamed, the account deleted, and a change or an admin's
-clearing of whatever of the owner's the page shows beside the handle. The page names its owner, so
+clearing of whatever of the owner's the page shows beside the handle, the display name and the picture; a
+bio, which the page does not show, sends the profile's path alone. The page names its owner, so
 it is stale the moment any of those is. That is one path a published list, where the profile's own
 path would have covered them all; with a cap of three it is at most three more, and each counts
 against the invalidator's daily limit. The admin's account has no cap, and its events are rare.

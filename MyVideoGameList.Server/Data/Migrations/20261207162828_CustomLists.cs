@@ -59,6 +59,7 @@ namespace MyVideoGameList.Server.Data.Migrations
                     table.PrimaryKey("PK_CustomLists", x => x.Id);
                     table.UniqueConstraint("AK_CustomLists_Id_UserId", x => new { x.Id, x.UserId });
                     table.CheckConstraint("CK_CustomLists_PublicId", "\"PublicId\" ~ '^[0123456789bcdfghjkmnpqrstvwxyz]{12}$'");
+                    table.CheckConstraint("CK_CustomLists_Published", "\"Visibility\" <> 'public' OR \"PublishedAt\" IS NOT NULL");
                     table.CheckConstraint("CK_CustomLists_Visibility", "\"Visibility\" IN ('public', 'private')");
                     table.ForeignKey(
                         name: "FK_CustomLists_AspNetUsers_UserId",

@@ -338,8 +338,11 @@ public class CustomListService(
         var list = await FindAsync(userId, listId, cancellationToken);
         if (list is null) return false;
 
-        // In the store's save, so the list's moment moves with its order or not at all.
-        list.UpdatedAt = clock.GetUtcNow();
+        // In the store's save, so the list's moment moves with its order or not at all, and only for an order
+        // that names a game still on it: one from a stale tab moves nothing, so it says nothing was updated.
+        var gameIds = positions.Select(p => p.GameId).ToList();
+        if (await db.CustomListItems.AnyAsync(i => i.CustomListId == list.Id && gameIds.Contains(i.GameId), cancellationToken))
+            list.UpdatedAt = clock.GetUtcNow();
 
         await HandOrderStore.WriteAsync(
             db, db.CustomListItems.Where(i => i.CustomListId == list.Id), userId, positions, cancellationToken);

@@ -369,9 +369,10 @@ public class ModerationService(
 
         // Decided from the state before the save, as the owner's own save decides it (ADR 0056 §8): only a
         // value the page has shown can be taken back.
-        var takesBack = (fields.DisplayName && account.DisplayName is not null)
-            || (fields.AvatarUrl && account.AvatarUrl is not null)
-            || (fields.Bio && account.Bio is not null);
+        // The name and the picture are drawn on every published list's page too; the bio is not (ADR 0117).
+        var besideHandle = (fields.DisplayName && account.DisplayName is not null)
+            || (fields.AvatarUrl && account.AvatarUrl is not null);
+        var takesBack = besideHandle || (fields.Bio && account.Bio is not null);
 
         if (fields.DisplayName) account.DisplayName = null;
         if (fields.AvatarUrl) account.AvatarUrl = null;
@@ -394,7 +395,7 @@ public class ModerationService(
         // Sent once the clear has committed, and before the reports are answered, so that a failure answering
         // them cannot keep what was cleared at the edge.
         if (takesBack && account.ProfileVisibility == ProfileVisibility.Public)
-            await withdrawals.ProfileDetailsClearedAsync(account.Id, account.PublicId);
+            await withdrawals.ProfileDetailsClearedAsync(account.Id, account.PublicId, besideHandle);
 
         // Answered by the act, in a save of their own after it, with the dismissal's retry: a report that
         // went with its reporter's account would otherwise roll the clear back and pass for the owner's save.

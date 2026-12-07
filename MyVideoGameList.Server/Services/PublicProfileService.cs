@@ -244,8 +244,8 @@ public class PublicProfileService(
                         l.Name,
                         l.Description,
                         l.IsRanked,
-                        // Never null here: a public list was stamped when it was first made public.
-                        l.PublishedAt ?? default,
+                        // Never null: CK_CustomLists_Published holds a public list to its first publication.
+                        l.PublishedAt!.Value,
                         onIt.Count,
                         onIt
                             .Where(games.ContainsKey)
@@ -302,7 +302,7 @@ public class PublicProfileService(
             list.Name,
             list.Description,
             list.IsRanked,
-            list.PublishedAt ?? default,
+            list.PublishedAt!.Value,
             list.UpdatedAt,
             list.Owner,
             items.Count,
