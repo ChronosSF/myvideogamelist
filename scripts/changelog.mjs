@@ -24,6 +24,11 @@ export const LABEL = 'changelog';
 
 const SECTION = /^#{1,6}[ \t]+changelog[ \t#]*$/i;
 const HEADING = /^#{1,6}[ \t]/;
+/**
+ * The line a tool signs a description with, such as "🤖 Generated with [Claude Code](…)", which follows
+ * the last section with no heading between them.
+ */
+const SIGNATURE = /^(?:\p{Extended_Pictographic}️?[ \t]*)?generated (?:with|by)[ \t]/iu;
 const BULLET = /^[ \t]*(?:[-*+•]|\d+[.)])[ \t]+/;
 const COMMIT = /^[0-9a-f]{40}$/;
 /** How long a request to GitHub or Discord may take, so a stalled one cannot hold the deploy's job. */
@@ -42,7 +47,7 @@ const TITLE = "**What's new**";
 
 /**
  * The lines a player reads, from a pull request's description: what its `## Changelog` section says,
- * to the next heading, one line per bullet. Prose with no bullet is one line per paragraph, and a
+ * to the next heading or a tool's signature, one line per bullet. Prose with no bullet is one line per paragraph, and a
  * bullet's wrapped lines are joined to it. HTML comments are dropped first, so a placeholder left in
  * a comment says nothing.
  */
@@ -58,7 +63,7 @@ export function changelogLines(body) {
     let open = false;
     for (const line of lines.slice(start + 1)) {
         const text = line.trim();
-        if (HEADING.test(text)) break;
+        if (HEADING.test(text) || SIGNATURE.test(text)) break;
         if (!text) {
             open = false;
         } else if (BULLET.test(line)) {

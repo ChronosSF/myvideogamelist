@@ -34,7 +34,9 @@ the server out, and its token can do anything the bot can, so the deploy holds a
 A pull request a player would notice gets the `changelog` label and a `## Changelog` section in its
 description: a bullet or two, a sentence each, written for players. The label is the switch, visible in
 the list of pull requests and taken off in review with a click. The section is the text, which runs to
-the next heading, with HTML comments dropped. Whoever opens the pull request writes both, which for an
+the next heading, with HTML comments dropped. A tool's signature at the foot of the description, such as
+"🤖 Generated with Claude Code", ends it too: it follows the last section with no heading between them, and
+the first release posted it to the server as a change. Whoever opens the pull request writes both, which for an
 agent `CLAUDE.md` says how to; the owner reviews them with the rest of the change. A label with no
 section says nothing, and the deploy warns of it.
 
