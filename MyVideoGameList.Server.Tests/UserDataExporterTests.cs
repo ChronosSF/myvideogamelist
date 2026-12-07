@@ -1097,4 +1097,42 @@ public class UserDataExporterTests
         Assert.Equal(IsolationLevel.RepeatableRead, transaction.IsolationLevel);
         Assert.True(transaction.Ended);
     }
+
+    [Fact]
+    public async Task ExportAsync_CustomLists_CarryEveryListItsGamesNotesAndPositions_AndNobodyElses()
+    {
+        // ADR 0117: private lists too, by the list's public id, the only id of one that leaves the server.
+        using var db = NewDb();
+        AddAccount(db, UserId, "mine@test.local");
+        AddAccount(db, OtherUserId, "theirs@test.local", userName: "alex", profileVisibility: ProfileVisibility.Public);
+        var mine = new CustomList
+        {
+            UserId = UserId, PublicId = "q9bdkhz2mx7c", Name = "Co-op", Description = "For two.",
+            Visibility = CustomListVisibility.Private, IsRanked = true, CreatedAt = Now, UpdatedAt = Now,
+        };
+        var theirs = new CustomList
+        {
+            UserId = OtherUserId, PublicId = "x7cq9bdkhz2m", Name = "Theirs",
+            Visibility = CustomListVisibility.Public, CreatedAt = Now, UpdatedAt = Now, PublishedAt = Now,
+        };
+        db.CustomLists.AddRange(mine, theirs);
+        db.SaveChanges();
+        db.CustomListItems.AddRange(
+            new CustomListItem { CustomListId = mine.Id, UserId = UserId, GameId = 5, Position = 1024, Note = "First.", AddedAt = Now },
+            new CustomListItem { CustomListId = mine.Id, UserId = UserId, GameId = 3, AddedAt = Now.AddMinutes(1) },
+            new CustomListItem { CustomListId = theirs.Id, UserId = OtherUserId, GameId = 9, AddedAt = Now });
+        db.SaveChanges();
+
+        var export = await NewExporter(db).ExportAsync(UserId, default);
+
+        Assert.Equal(
+            [new CustomListExportDto("q9bdkhz2mx7c", "Co-op", "For two.", CustomListVisibility.Private, true, Now, Now, null, null)],
+            export.CustomLists);
+        Assert.Equal(
+            [
+                new CustomListItemExportDto("q9bdkhz2mx7c", 5, 1024, "First.", Now),
+                new CustomListItemExportDto("q9bdkhz2mx7c", 3, null, null, Now.AddMinutes(1)),
+            ],
+            export.CustomListItems);
+    }
 }

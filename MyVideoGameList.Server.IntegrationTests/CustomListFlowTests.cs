@@ -1,0 +1,160 @@
+using System.Net;
+using Microsoft.EntityFrameworkCore;
+using MyVideoGameList.Server.DTOs;
+using MyVideoGameList.Server.Models;
+using Npgsql;
+
+namespace MyVideoGameList.Server.IntegrationTests;
+
+/// <summary>
+/// Custom lists through the API over PostgreSQL (ADR 0117): the three gates as one query, the sitemap's
+/// subquery, the composite key that keeps a game on its own owner's list, the cascades that take a list's
+/// games and reports with it, and an admin's hide end to end.
+/// </summary>
+public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
+{
+    private const int First = 2001;
+    private const int Second = 2002;
+
+    /// <summary>A public profile, signed in, with a private list holding both games, the second placed first.</summary>
+    private async Task<(HttpClient Browser, UserProfileDto Account, OwnCustomListDto List)> OwnerAsync(string prefix)
+    {
+        await api.CacheGamesAsync(First, Second);
+        var browser = api.CreateBrowser();
+        var account = await browser.RegisterAsync(Browsers.NewUserName(prefix));
+        await (await browser.SendAsync(HttpMethod.Put, "/api/user/privacy",
+            new UpdateProfileVisibilityDto(ProfileVisibility.Public))).ExpectAsync(HttpStatusCode.OK);
+
+        var made = await browser.SendAsync(HttpMethod.Post, "/api/custom-lists",
+            new NewCustomListDto("Co-op worth finishing", "For two.", true, First));
+        var list = await made.ReadAsync<OwnCustomListDto>(HttpStatusCode.Created);
+        await (await browser.SendAsync(HttpMethod.Put, $"/api/custom-lists/{list.ListId}/games/{Second}")).ExpectAsync(HttpStatusCode.OK);
+        await (await browser.SendAsync(HttpMethod.Patch, $"/api/custom-lists/{list.ListId}/positions",
+            new SetPositionsDto([new PositionDto(Second, -1024)]))).ExpectAsync(HttpStatusCode.NoContent);
+        await (await browser.SendAsync(HttpMethod.Put, $"/api/custom-lists/{list.ListId}/games/{First}/note",
+            new CustomListNoteDto("The one to start with."))).ExpectAsync(HttpStatusCode.NoContent);
+
+        return (browser, account, list);
+    }
+
+    private static Task<HttpResponseMessage> PublishAsync(HttpClient browser, OwnCustomListDto list, string visibility = CustomListVisibility.Public) =>
+        browser.SendAsync(HttpMethod.Put, $"/api/custom-lists/{list.ListId}",
+            new CustomListDetailsDto(list.Name, list.Description, list.IsRanked, visibility));
+
+    [Fact]
+    public async Task APublishedList_IsReadByAnybodyInItsOrder_AndMadePrivateIsTheSame404AndLeavesTheEdge()
+    {
+        var (owner, account, list) = await OwnerAsync("publisher");
+        using var _ = owner;
+        using var stranger = api.CreateBrowser();
+        var address = $"/api/users/{account.PublicId}/lists/{list.ListId}";
+
+        // Private by default: nobody but its owner has a page.
+        await (await stranger.GetAsync(address)).ExpectAsync(HttpStatusCode.NotFound);
+
+        await (await PublishAsync(owner, list)).ExpectAsync(HttpStatusCode.OK);
+        var published = await stranger.GetJsonAsync<PublicCustomListDto>(address);
+        Assert.Equal([(Second, null), (First, "The one to start with.")], published.Games.Select(g => (g.Id, g.Note)));
+        Assert.Equal((account.UserName, 2), (published.Owner.UserName, published.Total));
+
+        // On the profile and in the sitemap, by the queries PostgreSQL runs.
+        Assert.Equal(1, (await stranger.GetJsonAsync<PublicProfileDto>($"/api/users/{account.PublicId}")).Lists);
+        var onProfile = Assert.Single((await stranger.GetJsonAsync<PublicCustomListsDto>($"/api/users/{account.PublicId}/lists")).Lists);
+        Assert.Equal([Second, First], onProfile.Covers.Select(c => c.Id));
+        Assert.Contains(
+            await stranger.GetJsonAsync<List<SitemapListDto>>("/api/sitemap/lists"),
+            line => line.ListId == list.ListId && line.PublicId == account.PublicId);
+
+        var sent = api.Edge.Sent.Count;
+        await (await PublishAsync(owner, list, CustomListVisibility.Private)).ExpectAsync(HttpStatusCode.OK);
+
+        await (await stranger.GetAsync(address)).ExpectAsync(HttpStatusCode.NotFound);
+        var invalidation = Assert.Single(api.Edge.SentSince(sent));
+        Assert.Equal("list made private", invalidation.Reason);
+        Assert.Equal([$"/u/{account.PublicId}*", "/sitemaps/lists-*"], invalidation.Paths);
+    }
+
+    [Fact]
+    public async Task APublicListOnAPrivateProfile_IsTheSame404()
+    {
+        var (owner, account, list) = await OwnerAsync("private");
+        using var _ = owner;
+        await (await PublishAsync(owner, list)).ExpectAsync(HttpStatusCode.OK);
+        await (await owner.SendAsync(HttpMethod.Put, "/api/user/privacy",
+            new UpdateProfileVisibilityDto(ProfileVisibility.Private))).ExpectAsync(HttpStatusCode.OK);
+        using var stranger = api.CreateBrowser();
+
+        await (await stranger.GetAsync($"/api/users/{account.PublicId}/lists/{list.ListId}")).ExpectAsync(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AFourthList_IsRefusedBesideTheName()
+    {
+        var (owner, _, _) = await OwnerAsync("capped");
+        using var browser = owner;
+        for (var i = 2; i <= CustomListPolicy.MaxListsPerAccount; i++)
+        {
+            await (await owner.SendAsync(HttpMethod.Post, "/api/custom-lists", new NewCustomListDto($"List {i}", null, false, null)))
+                .ExpectAsync(HttpStatusCode.Created);
+        }
+
+        await (await owner.SendAsync(HttpMethod.Post, "/api/custom-lists", new NewCustomListDto("One more", null, false, null)))
+            .ExpectAsync(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task TheDatabase_RefusesAGameOnAnotherAccountsList()
+    {
+        // The composite key, not a service's check: an item's owner is its list's owner (ADR 0025 §3).
+        var (owner, _, list) = await OwnerAsync("mine");
+        using var _ = owner;
+        using var other = api.CreateBrowser();
+        var stranger = await other.RegisterAsync(Browsers.NewUserName("theirs"));
+        await using var db = api.Database();
+        var listId = await db.CustomLists.Where(l => l.PublicId == list.ListId).Select(l => l.Id).SingleAsync();
+
+        db.CustomListItems.Add(new CustomListItem { CustomListId = listId, UserId = stranger.Id, GameId = 7, AddedAt = DateTimeOffset.UtcNow });
+
+        var refused = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, Assert.IsType<PostgresException>(refused.InnerException).SqlState);
+    }
+
+    [Fact]
+    public async Task AReportedList_HiddenByAnAdmin_LeavesEveryPublicReadAndItsOwnerStillHasIt_AndDeletedTakesItsReports()
+    {
+        var (owner, account, list) = await OwnerAsync("reported");
+        using var _ = owner;
+        await (await PublishAsync(owner, list)).ExpectAsync(HttpStatusCode.OK);
+        using var reader = api.CreateBrowser();
+        await reader.RegisterAsync(Browsers.NewUserName("reader"));
+        await (await reader.SendAsync(HttpMethod.Post, "/api/reports",
+            new ReportInputDto(account.PublicId, null, ReportReason.Abuse, "The notes.", list.ListId))).ExpectAsync(HttpStatusCode.NoContent);
+        using var admin = api.CreateBrowser();
+        api.Admins.Name((await admin.RegisterAsync(Browsers.NewUserName("admin"))).Id);
+
+        var item = Assert.Single((await admin.GetJsonAsync<ModerationQueueDto>("/api/admin/moderation")).Lists, l => l.ListId == list.ListId);
+        Assert.Equal(["The one to start with."], item.Notes);
+
+        var sent = api.Edge.Sent.Count;
+        await (await admin.SendAsync(HttpMethod.Put, $"/api/admin/moderation/lists/{list.ListId}/hidden")).ExpectAsync(HttpStatusCode.NoContent);
+
+        Assert.Equal("list hidden by an admin", Assert.Single(api.Edge.SentSince(sent)).Reason);
+        await (await reader.GetAsync($"/api/users/{account.PublicId}/lists/{list.ListId}")).ExpectAsync(HttpStatusCode.NotFound);
+        Assert.Equal(0, (await reader.GetJsonAsync<PublicProfileDto>($"/api/users/{account.PublicId}")).Lists);
+        var mine = await owner.GetJsonAsync<OwnCustomListDetailDto>($"/api/custom-lists/{list.ListId}");
+        Assert.True(mine.List.Hidden);
+
+        // Reported again once shown, then deleted by its owner: the report goes with the list.
+        await (await admin.SendAsync(HttpMethod.Delete, $"/api/admin/moderation/lists/{list.ListId}/hidden")).ExpectAsync(HttpStatusCode.NoContent);
+        await (await reader.SendAsync(HttpMethod.Post, "/api/reports",
+            new ReportInputDto(account.PublicId, null, ReportReason.Spam, null, list.ListId))).ExpectAsync(HttpStatusCode.NoContent);
+        await using var db = api.Database();
+        var rowId = await db.CustomLists.Where(l => l.PublicId == list.ListId).Select(l => l.Id).SingleAsync();
+        Assert.True(await db.ContentReports.AnyAsync(r => r.CustomListId == rowId));
+
+        await (await owner.SendAsync(HttpMethod.Delete, $"/api/custom-lists/{list.ListId}")).ExpectAsync(HttpStatusCode.NoContent);
+
+        Assert.False(await db.ContentReports.AnyAsync(r => r.CustomListId == rowId));
+        Assert.False(await db.CustomListItems.AnyAsync(i => i.CustomListId == rowId));
+    }
+}

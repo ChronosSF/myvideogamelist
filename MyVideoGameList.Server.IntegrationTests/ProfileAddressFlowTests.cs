@@ -131,7 +131,7 @@ public class ProfileAddressFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         var invalidation = Assert.Single(api.Edge.SentSince(sent));
         Assert.Equal("profile renamed", invalidation.Reason);
-        Assert.Equal([$"/u/{account.PublicId}*", "/sitemaps/profiles-*"], invalidation.Paths);
+        Assert.Equal([$"/u/{account.PublicId}*", "/sitemaps/profiles-*", "/sitemaps/lists-*"], invalidation.Paths);
     }
 
     [Fact]

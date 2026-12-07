@@ -150,13 +150,15 @@ public class ModerationServiceTests : IDisposable
         string? profileUserId = null,
         string reason = ReportReason.Spam,
         string? note = null,
-        int minutesAgo = 0)
+        int minutesAgo = 0,
+        int? customListId = null)
     {
         Db.ContentReports.Add(new ContentReport
         {
             UserId = reporterId,
             ReviewId = reviewId,
             ProfileUserId = profileUserId,
+            CustomListId = customListId,
             Reason = reason,
             Note = note,
             CreatedAt = Midday.AddMinutes(-minutesAgo),
@@ -553,5 +555,106 @@ public class ModerationServiceTests : IDisposable
     {
         await Moderation.DismissReviewReportsAsync(404);
         await Moderation.DismissProfileReportsAsync("nobody");
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Custom lists (ADR 0117)
+    // ---------------------------------------------------------------------------------------
+
+    private CustomList AddList(string userId, string publicId = "q9bdkhz2mx7c", string visibility = CustomListVisibility.Public,
+        DateTimeOffset? hiddenAt = null, params string?[] notes)
+    {
+        var list = new CustomList
+        {
+            UserId = userId,
+            PublicId = publicId,
+            Name = "Co-op worth finishing",
+            Description = "For two.",
+            Visibility = visibility,
+            CreatedAt = Midday,
+            UpdatedAt = Midday,
+            PublishedAt = Midday,
+            HiddenAt = hiddenAt,
+        };
+        Db.CustomLists.Add(list);
+        Db.SaveChanges();
+        for (var i = 0; i < notes.Length; i++)
+        {
+            Db.CustomListItems.Add(new CustomListItem
+            {
+                CustomListId = list.Id, UserId = userId, GameId = 100 + i, Position = (i + 1) * 1024, Note = notes[i], AddedAt = Midday,
+            });
+        }
+        Db.SaveChanges();
+        return list;
+    }
+
+    [Fact]
+    public async Task GetQueueAsync_AReportedList_ShowsItsWordsAndItsNotesInItsOrder()
+    {
+        var alex = await AccountAsync("alex");
+        var list = AddList(alex.Id, notes: ["First note.", null, "Third note."]);
+        AddReport("r1", customListId: list.Id, reason: ReportReason.Abuse, note: "The notes.");
+
+        var queue = await Moderation.GetQueueAsync();
+
+        var item = Assert.Single(queue.Lists);
+        Assert.Equal((list.PublicId, alex.PublicId, "alex", "Co-op worth finishing", "For two.", true),
+            (item.ListId, item.PublicId, item.UserName, item.Name, item.Description, item.Published));
+        Assert.Equal(["First note.", "Third note."], item.Notes);
+        Assert.Equal((ReportReason.Abuse, "The notes."), (item.Reports.Single().Reason, item.Reports.Single().Note));
+        Assert.Equal(1, queue.ListsTotal);
+        Assert.Empty(queue.Reviews);
+    }
+
+    [Fact]
+    public async Task HideListAsync_AReportedList_IsHiddenItsReportsAnsweredAndItLeavesTheEdgeAtOnce()
+    {
+        var alex = await AccountAsync("alex");
+        var list = AddList(alex.Id);
+        AddReport("r1", customListId: list.Id);
+        var edge = (RecordingEdgeInvalidator)scope.ServiceProvider.GetRequiredService<IEdgeInvalidator>();
+
+        Assert.True(await Moderation.HideListAsync(list.PublicId));
+
+        Assert.Equal(Midday, Stored(db => db.CustomLists.Single().HiddenAt));
+        Assert.Equal(0, Stored(db => db.ContentReports.Count()));
+        var sent = Assert.Single(edge.Sent);
+        Assert.Equal("list hidden by an admin", sent.Reason);
+        Assert.True(sent.AtOnce);
+        Assert.Contains("/sitemaps/lists-*", sent.Paths);
+
+        // In the hidden list, until an admin shows it again; its words untouched throughout.
+        var hidden = Assert.Single((await Moderation.GetQueueAsync()).HiddenLists);
+        Assert.Equal(list.PublicId, hidden.ListId);
+        Assert.True(await Moderation.ShowListAsync(list.PublicId));
+        Assert.Null(Stored(db => db.CustomLists.Single().HiddenAt));
+        Assert.Equal("Co-op worth finishing", Stored(db => db.CustomLists.Single().Name));
+        Assert.False(await Moderation.ShowListAsync(list.PublicId));
+    }
+
+    [Fact]
+    public async Task HideListAsync_AListNobodyReported_IsFalseAndStaysShown()
+    {
+        var alex = await AccountAsync("alex");
+        var list = AddList(alex.Id);
+
+        Assert.False(await Moderation.HideListAsync(list.PublicId));
+        Assert.False(await Moderation.HideListAsync("not-an-id"));
+        Assert.Null(Stored(db => db.CustomLists.Single().HiddenAt));
+    }
+
+    [Fact]
+    public async Task DismissListReportsAsync_AnswersThatListsReportsAndChangesNothingElse()
+    {
+        var alex = await AccountAsync("alex");
+        var list = AddList(alex.Id);
+        AddReport("r1", customListId: list.Id);
+        AddReport("r2", profileUserId: alex.Id);
+
+        await Moderation.DismissListReportsAsync(list.PublicId);
+
+        Assert.Equal([alex.Id], Stored(db => db.ContentReports.Select(r => r.ProfileUserId).ToList()));
+        Assert.Null(Stored(db => db.CustomLists.Single().HiddenAt));
     }
 }
