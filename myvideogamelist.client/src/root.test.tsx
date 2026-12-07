@@ -17,6 +17,7 @@ vi.mock('@/contexts/ListsProvider', () => ({ ListsProvider: ({ children }: { chi
 vi.mock('@/contexts/WishlistProvider', () => ({ WishlistProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/contexts/FavouritesProvider', () => ({ FavouritesProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/contexts/TagsProvider', () => ({ TagsProvider: ({ children }: { children: ReactNode }) => children }));
+vi.mock('@/contexts/CustomListsProvider', () => ({ CustomListsProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/contexts/LookProvider', () => ({ LookProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/contexts/PlaythroughPromptProvider', () => ({
     PlaythroughPromptProvider: ({ children }: { children: ReactNode }) => children,

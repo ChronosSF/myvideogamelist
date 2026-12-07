@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ImportRowSearch } from '@/components/ImportRowSearch';
+import { GameSearchPicker } from '@/components/GameSearchPicker';
 import { SEARCH_DEBOUNCE_MS, SEARCH_PAGE_SIZE, SEARCH_REFUSED, SEARCH_SPACING_MS } from '@/hooks/useGameSearch';
 import { game } from '@/test/factories';
 import type { GameDto } from '@/types/game';
@@ -52,7 +52,13 @@ function Harness({ title, onChoose }: { title: string; onChoose: (game: GameDto)
     const [open, setOpen] = useState(false);
     return (
         <>
-            <ImportRowSearch title={title} open={open} onOpenChange={setOpen} onChoose={onChoose} />
+            <GameSearchPicker
+                initialQuery={title}
+                name={`Search IGDB for ${title}`}
+                open={open}
+                onOpenChange={setOpen}
+                onChoose={onChoose}
+            />
             <button type="button">Elsewhere</button>
         </>
     );
@@ -111,7 +117,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe('ImportRowSearch', () => {
+describe('GameSearchPicker', () => {
     it('is one plain action until somebody opens it, named for its row', async () => {
         // A screen of these rows is still a list somebody can work down, and a screen reader moving
         // by buttons hears which row each one searches for.

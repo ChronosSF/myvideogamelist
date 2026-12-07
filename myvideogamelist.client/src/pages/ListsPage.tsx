@@ -10,7 +10,6 @@ import { LoadingState } from '@/components/LoadingState';
 import { ListTagFilter } from '@/components/ListTagFilter';
 import { ListTile } from '@/components/ListTile';
 import { useListTagFilter } from '@/hooks/useListTagFilter';
-import { PageHeader } from '@/components/PageHeader';
 import { ReorderAnnouncer } from '@/components/ReorderAnnouncer';
 import { ListOrderTile } from '@/components/ListOrderTile';
 import { ShowMoreGames } from '@/components/ShowMoreGames';
@@ -209,9 +208,10 @@ export function ListsPage() {
         [removeFromList, activeTab],
     );
 
+    // The page's header and its tabs are the layout's (`ListsLayout`); the five statuses are this tab's own.
     return (
-        <div className="min-h-screen">
-            <PageHeader title="My Lists" description="Track your games across different stages.">
+        <div>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2">
                 <div className="lists-tabs" role="tablist" aria-label="Game lists">
                     {LIST_IDS.map(id => (
                         <button
@@ -228,7 +228,7 @@ export function ListsPage() {
                         </button>
                     ))}
                 </div>
-            </PageHeader>
+            </div>
 
             {/* Mutation error banner — shown when a card-level add/remove fails */}
             {mutationError && (

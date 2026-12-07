@@ -26,12 +26,14 @@ export const REPORT_NOTE_MAX_LENGTH = 500;
 
 /**
  * What is reported, named the way the page names it: by the profile's public id, and for a review the game
- * it is about. No game is the profile itself — its display name, picture and bio. The id rather than the
- * handle, because a handle can change hands between the page's render and the report (ADR 0096).
+ * it is about, for a list the list's own public id (ADR 0117). Neither is the profile itself — its display
+ * name, picture and bio. The id rather than the handle, because a handle can change hands between the
+ * page's render and the report (ADR 0096).
  */
 export interface ReportTarget {
     publicId: string;
     gameId?: number;
+    listId?: string;
 }
 
 /** One reader's report, as the admin sees it: never who made it. */
@@ -80,6 +82,33 @@ export interface HiddenReview {
     hiddenAt: string;
 }
 
+/** A custom list readers reported, with every word its owner wrote on it (ADR 0117). */
+export interface ReportedList {
+    /** The list's public id, which the admin's act names. */
+    listId: string;
+    /** Its owner's profile's public id. */
+    publicId: string;
+    userName: string;
+    displayName: string | null;
+    name: string;
+    description: string | null;
+    /** Every note on it, in its order. */
+    notes: string[];
+    /** Whether a reader would see it now. False once its owner has withdrawn it. */
+    published: boolean;
+    reports: Report[];
+}
+
+/** A custom list an admin hid, which an admin can show again. */
+export interface HiddenList {
+    listId: string;
+    publicId: string;
+    userName: string;
+    name: string;
+    description: string | null;
+    hiddenAt: string;
+}
+
 /** `GET /api/admin/moderation`: each list a page from its start, with its total. */
 export interface ModerationQueue {
     reviews: ReportedReview[];
@@ -88,6 +117,11 @@ export interface ModerationQueue {
     profilesTotal: number;
     hidden: HiddenReview[];
     hiddenTotal: number;
+    /** Absent from an API a release behind, which had no lists to report. */
+    lists?: ReportedList[];
+    listsTotal?: number;
+    hiddenLists?: HiddenList[];
+    hiddenListsTotal?: number;
 }
 
 /** Which of a profile's three fields an admin clears. At least one. */

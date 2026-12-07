@@ -41,10 +41,10 @@ export function sitemapIndex(urls: readonly string[]): string {
 /** Which file a name under `/sitemaps/` asks for, or null when it names none. */
 export type SitemapFile =
     | { kind: 'pages' }
-    | { kind: 'games' | 'profiles'; page: number };
+    | { kind: 'games' | 'profiles' | 'lists'; page: number };
 
 /**
- * Parses `pages.xml`, `games-3.xml`, `profiles-1.xml`.
+ * Parses `pages.xml`, `games-3.xml`, `profiles-1.xml`, `lists-1.xml`.
  *
  * As strict as `pageFrom` and for its reason: `games-01.xml` and `games-1.xml` would otherwise be
  * two URLs for one file, and there are unboundedly many of the first kind.
@@ -52,14 +52,14 @@ export type SitemapFile =
 export function sitemapFileFrom(name: string | undefined): SitemapFile | null {
     if (name === 'pages.xml') return { kind: 'pages' };
 
-    const match = /^(games|profiles)-([1-9]\d{0,8})\.xml$/.exec(name ?? '');
+    const match = /^(games|profiles|lists)-([1-9]\d{0,8})\.xml$/.exec(name ?? '');
     if (!match) return null;
 
-    return { kind: match[1] as 'games' | 'profiles', page: Number(match[2]) };
+    return { kind: match[1] as 'games' | 'profiles' | 'lists', page: Number(match[2]) };
 }
 
 /** The file names the index lists, given how much there is to list. */
-export function sitemapFileNames(summary: { games: number; profiles: number; pageSize: number }): string[] {
+export function sitemapFileNames(summary: { games: number; profiles: number; pageSize: number; lists?: number }): string[] {
     const numbered = (kind: string, count: number) => {
         // An empty file is not valid against the protocol's schema, so a kind with nothing in it
         // is left out of the index rather than listed as a file with no URLs.
@@ -67,7 +67,13 @@ export function sitemapFileNames(summary: { games: number; profiles: number; pag
         return Array.from({ length: files }, (_, index) => `${kind}-${index + 1}.xml`);
     };
 
-    return ['pages.xml', ...numbered('games', summary.games), ...numbered('profiles', summary.profiles)];
+    return [
+        'pages.xml',
+        ...numbered('games', summary.games),
+        ...numbered('profiles', summary.profiles),
+        // Absent from an API a release behind, mid-deploy, which has none to list (ADR 0117).
+        ...numbered('lists', summary.lists ?? 0),
+    ];
 }
 
 /** Mirrors `SitemapSummaryDto`. The page size comes from the server so the two cannot drift. */
@@ -75,6 +81,16 @@ export interface SitemapSummary {
     games: number;
     profiles: number;
     pageSize: number;
+    /** The published lists that hold a game. Absent from an API a release behind. */
+    lists?: number;
+}
+
+/** Mirrors `SitemapListDto`: the parts of a published list's address. */
+export interface SitemapList {
+    publicId: string;
+    userName: string;
+    listId: string;
+    name: string;
 }
 
 /**
