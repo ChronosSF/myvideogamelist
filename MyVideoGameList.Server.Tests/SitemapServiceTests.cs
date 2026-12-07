@@ -202,6 +202,6 @@ public class SitemapServiceTests
 
         var summary = await new SitemapService(db).GetSummaryAsync();
 
-        Assert.Equal(new(0, 0, SitemapService.PageSize), summary);
+        Assert.Equal(new(0, 0, SitemapService.PageSize, 0), summary);
     }
 }

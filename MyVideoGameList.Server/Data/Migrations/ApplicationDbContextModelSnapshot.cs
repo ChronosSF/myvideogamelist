@@ -18,7 +18,7 @@ namespace MyVideoGameList.Server.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -377,6 +377,9 @@ namespace MyVideoGameList.Server.Data.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("CustomListId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Note")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -398,9 +401,15 @@ namespace MyVideoGameList.Server.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CustomListId");
+
                     b.HasIndex("ProfileUserId");
 
                     b.HasIndex("ReviewId");
+
+                    b.HasIndex("UserId", "CustomListId")
+                        .IsUnique()
+                        .HasFilter("\"CustomListId\" IS NOT NULL");
 
                     b.HasIndex("UserId", "ProfileUserId")
                         .IsUnique()
@@ -412,7 +421,7 @@ namespace MyVideoGameList.Server.Data.Migrations
 
                     b.ToTable("ContentReports", t =>
                         {
-                            t.HasCheckConstraint("CK_ContentReports_OneSubject", "(\"ReviewId\" IS NULL) <> (\"ProfileUserId\" IS NULL)");
+                            t.HasCheckConstraint("CK_ContentReports_OneSubject", "num_nonnulls(\"ReviewId\", \"ProfileUserId\", \"CustomListId\") = 1");
 
                             t.HasCheckConstraint("CK_ContentReports_Reason", "\"Reason\" IN ('spam', 'abuse', 'impersonation', 'illegal', 'rights', 'other')");
                         });
@@ -466,6 +475,108 @@ namespace MyVideoGameList.Server.Data.Migrations
                             t.HasCheckConstraint("CK_CuratedEvents_Kind", "\"Kind\" IN ('sale', 'fest', 'showcase')");
 
                             t.HasCheckConstraint("CK_CuratedEvents_Store", "\"Store\" IS NULL OR \"Store\" IN ('steam', 'epic', 'playstation', 'xbox', 'nintendo', 'gog')");
+                        });
+                });
+
+            modelBuilder.Entity("MyVideoGameList.Server.Models.CustomList", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("HiddenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsRanked")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("PublicId")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("private");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HiddenAt")
+                        .HasFilter("\"HiddenAt\" IS NOT NULL");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.ToTable("CustomLists", t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomLists_PublicId", "\"PublicId\" ~ '^[0123456789bcdfghjkmnpqrstvwxyz]{12}$'");
+
+                            t.HasCheckConstraint("CK_CustomLists_Visibility", "\"Visibility\" IN ('public', 'private')");
+                        });
+                });
+
+            modelBuilder.Entity("MyVideoGameList.Server.Models.CustomListItem", b =>
+                {
+                    b.Property<int>("CustomListId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GameId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(280)
+                        .HasColumnType("character varying(280)");
+
+                    b.Property<int?>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("CustomListId", "GameId");
+
+                    b.HasIndex("GameId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("CustomListId", "UserId");
+
+                    b.ToTable("CustomListItems", t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomListItems_Position_Range", "\"Position\" IS NULL OR (\"Position\" >= -1000000000 AND \"Position\" <= 1000000000)");
                         });
                 });
 
@@ -1163,6 +1274,11 @@ namespace MyVideoGameList.Server.Data.Migrations
 
             modelBuilder.Entity("MyVideoGameList.Server.Models.ContentReport", b =>
                 {
+                    b.HasOne("MyVideoGameList.Server.Models.CustomList", "CustomList")
+                        .WithMany()
+                        .HasForeignKey("CustomListId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("MyVideoGameList.Server.Models.ApplicationUser", "ProfileUser")
                         .WithMany()
                         .HasForeignKey("ProfileUserId")
@@ -1179,9 +1295,42 @@ namespace MyVideoGameList.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.Navigation("CustomList");
+
                     b.Navigation("ProfileUser");
 
                     b.Navigation("Review");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MyVideoGameList.Server.Models.CustomList", b =>
+                {
+                    b.HasOne("MyVideoGameList.Server.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MyVideoGameList.Server.Models.CustomListItem", b =>
+                {
+                    b.HasOne("MyVideoGameList.Server.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MyVideoGameList.Server.Models.CustomList", "List")
+                        .WithMany()
+                        .HasForeignKey("CustomListId", "UserId")
+                        .HasPrincipalKey("Id", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("List");
 
                     b.Navigation("User");
                 });

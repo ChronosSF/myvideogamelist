@@ -52,6 +52,9 @@ public class ProfileWithdrawalTests
 
     private const string Sitemaps = "/sitemaps/profiles-*";
 
+    /// <summary>The lists sitemap files, which name a profile in every address they hold (ADR 0117).</summary>
+    private const string ListSitemaps = "/sitemaps/lists-*";
+
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
@@ -208,7 +211,8 @@ public class ProfileWithdrawalTests
         Assert.NotNull(sent.Account);
         Assert.Equal(
             reason is "profile made private" or "profile renamed" or "account deleted"
-                or "review hidden by an admin" or "profile details cleared by an admin",
+                or "review hidden by an admin" or "profile details cleared by an admin"
+                or "list hidden by an admin",
             sent.AtOnce);
     }
 
@@ -227,7 +231,7 @@ public class ProfileWithdrawalTests
             .UpdatePrivacy(new UpdateProfileVisibilityDto(ProfileVisibility.Private));
 
         Assert.IsType<OkObjectResult>(result.Result);
-        AssertSent(edge, "profile made private", ProfileOf(alice), Sitemaps);
+        AssertSent(edge, "profile made private", ProfileOf(alice), Sitemaps, ListSitemaps);
     }
 
     [Fact]
@@ -276,7 +280,7 @@ public class ProfileWithdrawalTests
         Assert.IsType<OkObjectResult>(result.Result);
         // One path, whatever the names: the page cached under the old one has to go, since the origin
         // answers there with a redirect now, and every address of the profile starts with its id.
-        AssertSent(edge, "profile renamed", ProfileOf(alice), Sitemaps);
+        AssertSent(edge, "profile renamed", ProfileOf(alice), Sitemaps, ListSitemaps);
         Assert.Equal("alicia", storedWhenSent);
     }
 
@@ -307,7 +311,7 @@ public class ProfileWithdrawalTests
 
         await site.Controller(alice).UpdateUserName(new UpdateUserNameDto("Alice"));
 
-        AssertSent(edge, "profile renamed", ProfileOf(alice), Sitemaps);
+        AssertSent(edge, "profile renamed", ProfileOf(alice), Sitemaps, ListSitemaps);
         Assert.Equal("Alice", storedWhenSent);
     }
 
@@ -350,7 +354,7 @@ public class ProfileWithdrawalTests
         var result = await site.Controller(alice).DeleteAccount(new PasswordConfirmationDto(Password));
 
         Assert.IsType<NoContentResult>(result);
-        AssertSent(edge, "account deleted", ProfileOf(alice), Sitemaps);
+        AssertSent(edge, "account deleted", ProfileOf(alice), Sitemaps, ListSitemaps);
         Assert.True(goneWhenSent);
     }
 
@@ -1060,7 +1064,7 @@ public class ProfileWithdrawalTests
         withdrawals.ProfileMadePrivate("user-1", "b4kz9q2mxw7c");
 
         var error = Assert.Single(logger.At(LogLevel.Error));
-        Assert.Contains("/u/b4kz9q2mxw7c*, /sitemaps/profiles-*", error.Message);
+        Assert.Contains("/u/b4kz9q2mxw7c*, /sitemaps/profiles-*, /sitemaps/lists-*", error.Message);
     }
 
     [Fact]
@@ -1190,7 +1194,7 @@ public class ProfileWithdrawalTests
 
         Assert.IsType<OkObjectResult>(result.Result);
         Assert.Equal(ProfileVisibility.Private, site.StoredUser(alice.Id)?.ProfileVisibility);
-        AssertSent(edge, "profile made private", ProfileOf(alice), Sitemaps);
+        AssertSent(edge, "profile made private", ProfileOf(alice), Sitemaps, ListSitemaps);
     }
 
     [Fact]
@@ -1273,5 +1277,6 @@ public class ProfileWithdrawalTests
         // `/sitemaps/profiles-*.xml` would be matched literally, asterisk and all, and invalidate
         // nothing.
         Assert.Equal("/sitemaps/profiles-*", ProfileWithdrawals.ProfileSitemaps);
+        Assert.Equal("/sitemaps/lists-*", ProfileWithdrawals.ListSitemaps);
     }
 }

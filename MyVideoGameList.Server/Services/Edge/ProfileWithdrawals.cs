@@ -32,6 +32,33 @@ public enum ReviewWithdrawal
 }
 
 /// <summary>
+/// What happened to a custom list that may take back something its published page showed (ADR 0117).
+/// </summary>
+public enum ListWithdrawal
+{
+    /// <summary>Public until this save, which made it private.</summary>
+    MadePrivate,
+
+    /// <summary>
+    /// Public until this save and still public, under another name. The name is in the list's address,
+    /// so the lists sitemap names the old one.
+    /// </summary>
+    Renamed,
+
+    /// <summary>
+    /// Public until this save and still public, with its description or a note rewritten or cleared, or a
+    /// game taken off it: the edge holds what its owner has taken back.
+    /// </summary>
+    Edited,
+
+    /// <summary>Deleted, whether or not it was public when the delete read it, as a review's delete is (ADR 0058 §1).</summary>
+    Deleted,
+
+    /// <summary>Hidden by an admin, on a report, whether or not it was public when the hide read it.</summary>
+    Hidden,
+}
+
+/// <summary>
 /// Which writes withdraw something a public profile published, and what each one takes off the
 /// edge.
 /// </summary>
@@ -46,7 +73,10 @@ public enum ReviewWithdrawal
 /// its review with it. ADR 0056 adds an eighth on the same argument as an edited review: a display
 /// name, an avatar or a bio rewritten or cleared, by its owner or, since ADR 0076, by an admin. And
 /// 0076 adds a ninth, a review an admin hid, and 0095 a tenth that is the seventh many times over: a
-/// whole library deleted by a start over. Nothing else is. A favourite removed, a score
+/// whole library deleted by a start over. ADR 0117 adds a custom list's: made private, renamed, edited
+/// (its description, a note, or a game taken off it), deleted, or hidden by an admin, since a published
+/// list's page lives under its owner's profile address and leaves the edge by the same path. Nothing else
+/// is. A favourite removed, a score
 /// changed, a statistic that moved: those are a profile's content changing, and they keep the
 /// window (ADR 0029).
 /// </para>
@@ -87,6 +117,13 @@ public sealed class ProfileWithdrawals(
     internal const string ProfileSitemaps = "/sitemaps/profiles-*";
 
     /// <summary>
+    /// Every lists sitemap file, <c>/sitemaps/lists-1.xml</c> and on (ADR 0117). Each line there is a
+    /// list's address, which names its owner's profile and the list's name, so it goes wherever the
+    /// profile files go and with a list made private, renamed, deleted or hidden.
+    /// </summary>
+    internal const string ListSitemaps = "/sitemaps/lists-*";
+
+    /// <summary>
     /// Every profile at once, for the one invalidation that is nobody's: the one a task sends as it
     /// starts, to cover whatever a task that died was still holding (ADR 0081 §2).
     /// </summary>
@@ -123,7 +160,7 @@ public sealed class ProfileWithdrawals(
     /// has waiting: the consent act the window was closed for (ADR 0081 §3).
     /// </summary>
     public void ProfileMadePrivate(string userId, string publicId) =>
-        Send(userId, atOnce: true, "profile made private", Profile(publicId), ProfileSitemaps);
+        Send(userId, atOnce: true, "profile made private", Profile(publicId), ProfileSitemaps, ListSitemaps);
 
     /// <summary>
     /// A public profile moved to a different name, or to the same name in other letter case. The edge
@@ -132,11 +169,11 @@ public sealed class ProfileWithdrawals(
     /// (<see cref="Profile"/>). Sent at once, since the old name is free for somebody else to claim.
     /// </summary>
     public void ProfileRenamed(string userId, string publicId) =>
-        Send(userId, atOnce: true, "profile renamed", Profile(publicId), ProfileSitemaps);
+        Send(userId, atOnce: true, "profile renamed", Profile(publicId), ProfileSitemaps, ListSitemaps);
 
     /// <summary>An account whose profile was public, deleted. Sent at once.</summary>
     public void AccountDeleted(string userId, string publicId) =>
-        Send(userId, atOnce: true, "account deleted", Profile(publicId), ProfileSitemaps);
+        Send(userId, atOnce: true, "account deleted", Profile(publicId), ProfileSitemaps, ListSitemaps);
 
     /// <summary>
     /// A public profile's display name, avatar or bio rewritten or cleared: what its owner wrote
@@ -175,6 +212,32 @@ public sealed class ProfileWithdrawals(
                 _ => "review deleted",
             },
             atOnce: withdrawal == ReviewWithdrawal.Hidden);
+
+    /// <summary>
+    /// A custom list made private, renamed, edited or deleted by its owner, or hidden by an admin.
+    /// Invalidates the owner's profile, under which the list's page lives, if that profile is public now.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The profile's one path covers the list's page and its <c>.data</c> URL, under every name the list
+    /// and its owner have had (spec §11), so an account's withdrawals still merge into one path while they
+    /// wait. The lists sitemap goes too where the list leaves it or its name in it changes.
+    /// </para>
+    /// <para>
+    /// Paced with the owner's other withdrawals, all but the admin's hide, which goes at once (ADR 0081
+    /// §3). Making a list private is paced too, unlike a profile: publishing a list is not limited, so
+    /// publishing and withdrawing one can be repeated freely, as a review's can.
+    /// </para>
+    /// </remarks>
+    public Task ListWithdrawnAsync(string userId, ListWithdrawal withdrawal) =>
+        withdrawal switch
+        {
+            ListWithdrawal.MadePrivate => ProfileChangedAsync(userId, "list made private", atOnce: false, ListSitemaps),
+            ListWithdrawal.Renamed => ProfileChangedAsync(userId, "list renamed", atOnce: false, ListSitemaps),
+            ListWithdrawal.Edited => ProfileChangedAsync(userId, "list edited", atOnce: false),
+            ListWithdrawal.Hidden => ProfileChangedAsync(userId, "list hidden by an admin", atOnce: true, ListSitemaps),
+            _ => ProfileChangedAsync(userId, "list deleted", atOnce: false, ListSitemaps),
+        };
 
     /// <summary>
     /// Everything recorded about a game deleted, whatever it held. Invalidates the owner's profile
@@ -219,7 +282,7 @@ public sealed class ProfileWithdrawals(
     /// already holds it — an invalidation is owed whether or not anybody waits for the response.
     /// </para>
     /// </remarks>
-    private async Task ProfileChangedAsync(string userId, string reason, bool atOnce)
+    private async Task ProfileChangedAsync(string userId, string reason, bool atOnce, params string[] alsoPaths)
     {
         try
         {
@@ -231,7 +294,7 @@ public sealed class ProfileWithdrawals(
 
             if (owner is null || owner.ProfileVisibility != ProfileVisibility.Public) return;
 
-            Send(userId, atOnce, reason, Profile(owner.PublicId));
+            Send(userId, atOnce, reason, [Profile(owner.PublicId), .. alsoPaths]);
         }
         catch (Exception e)
         {

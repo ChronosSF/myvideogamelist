@@ -1,0 +1,411 @@
+using Microsoft.EntityFrameworkCore;
+using MyVideoGameList.Server.Data;
+using MyVideoGameList.Server.DTOs;
+using MyVideoGameList.Server.Models;
+using MyVideoGameList.Server.Services.Edge;
+
+namespace MyVideoGameList.Server.Services;
+
+/// <summary>
+/// Reads and writes a member's <see cref="CustomList"/> rows and the <see cref="CustomListItem"/> rows on
+/// them.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A service of its own, as the tags and the favourites have: a list shares nothing with the five statuses
+/// but the game ids on it (spec §1). <b>Nothing here writes a <see cref="UserGameEvent"/> or an entry</b>,
+/// and adding a game to a list is not in the owner's history, which is about playing (spec §2).
+/// </para>
+/// <para>
+/// Games on a list render through <see cref="IGameCacheService"/>, never IGDB, so a list survives an IGDB
+/// outage (ADR 0035), and an id is never checked on the way in, as the wishlist's and the favourites' are
+/// not (spec §17, the working answer): a game the cache cannot describe is skipped where it is drawn.
+/// </para>
+/// <para>
+/// <b>A write that takes back something published sends it to the edge after it commits</b>, through
+/// <see cref="ProfileWithdrawals"/>: a list made private, renamed, re-described, a note rewritten or a game
+/// taken off, while it was shown, and any delete. Adding a game takes nothing back and sends nothing
+/// (spec §11).
+/// </para>
+/// </remarks>
+public class CustomListService(
+    ApplicationDbContext db,
+    IGameCacheService gameCache,
+    ProfileWithdrawals withdrawals,
+    TimeProvider clock) : ICustomListService
+{
+    /// <summary>How many times a new list's public id is drawn before the create gives up.</summary>
+    private const int IdDraws = 5;
+
+    /// <summary>
+    /// The order a list's games are shown in, by every read: the placed by position, then the rest oldest
+    /// added first, as an unplaced backlog game queues (spec §5), and the game id breaking whatever is left.
+    /// </summary>
+    /// <remarks>
+    /// "No position" is put after every position explicitly, for the reason the favourites give: PostgreSQL
+    /// sorts nulls last on an ascending key and the in-memory provider the tests run on sorts them first.
+    /// </remarks>
+    internal static IOrderedQueryable<CustomListItem> InListOrder(IQueryable<CustomListItem> items) =>
+        items
+            .OrderBy(i => i.Position == null)
+            .ThenBy(i => i.Position)
+            .ThenBy(i => i.AddedAt)
+            .ThenBy(i => i.GameId);
+
+    public async Task<OwnCustomListsDto> GetListsAsync(
+        string userId, int? cap, CancellationToken cancellationToken = default)
+    {
+        var lists = await db.CustomLists
+            .AsNoTracking()
+            .Where(l => l.UserId == userId)
+            .OrderBy(l => l.CreatedAt)
+            .ThenBy(l => l.Id)
+            .ToListAsync(cancellationToken);
+
+        var games = await GameIdsAsync(userId, null, cancellationToken);
+
+        return new OwnCustomListsDto(
+            lists.Select(l => Summary(l, games.GetValueOrDefault(l.Id) ?? [])).ToList(),
+            cap);
+    }
+
+    public async Task<OwnCustomListDetailDto?> GetListAsync(
+        string userId, string listId, CancellationToken cancellationToken = default)
+    {
+        if (!PublicIdPolicy.IsWellFormed(listId)) return null;
+
+        var list = await db.CustomLists
+            .AsNoTracking()
+            .FirstOrDefaultAsync(l => l.UserId == userId && l.PublicId == listId, cancellationToken);
+        if (list is null) return null;
+
+        var items = await InListOrder(db.CustomListItems
+                .AsNoTracking()
+                .Where(i => i.UserId == userId && i.CustomListId == list.Id))
+            .ToListAsync(cancellationToken);
+
+        var games = items.Count == 0
+            ? []
+            : (await gameCache.GetGamesAsync(items.Select(i => i.GameId).Distinct().ToList(), cancellationToken))
+                .ToDictionary(g => g.Id);
+
+        return new OwnCustomListDetailDto(
+            Summary(list, items.Select(i => i.GameId).ToList()),
+            items
+                .Select(i => games.TryGetValue(i.GameId, out var game)
+                    ? new CustomListItemDto(game, i.Note, i.AddedAt, i.Position)
+                    : null)
+                .OfType<CustomListItemDto>()
+                .ToList());
+    }
+
+    public async Task<CustomListWriteResult> CreateAsync(
+        string userId, NewCustomListDto input, int? cap, CancellationToken cancellationToken = default)
+    {
+        // The DTO's attributes have already refused all of these. Refused again here, as a sentence rather
+        // than an exception, so that no caller can store words the policy would not take.
+        if (CustomListPolicy.NameProblem(input.Name) is { } nameProblem)
+            return CustomListWriteResult.Refused(nameof(NewCustomListDto.Name), nameProblem);
+        if (CustomListPolicy.DescriptionProblem(input.Description) is { } descriptionProblem)
+            return CustomListWriteResult.Refused(nameof(NewCustomListDto.Description), descriptionProblem);
+
+        if (cap is int most
+            && await db.CustomLists.CountAsync(l => l.UserId == userId, cancellationToken) >= most)
+        {
+            return CustomListWriteResult.Refused(
+                nameof(NewCustomListDto.Name),
+                $"You have {most} lists, which is as many as an account can hold. Delete one to make room for another.");
+        }
+
+        var now = clock.GetUtcNow();
+        var list = new CustomList
+        {
+            UserId = userId,
+            PublicId = await FreePublicIdAsync(cancellationToken),
+            Name = CustomListPolicy.NormaliseName(input.Name)!,
+            Description = CustomListPolicy.NormaliseDescription(input.Description),
+            Visibility = CustomListVisibility.Private,
+            IsRanked = input.IsRanked,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.CustomLists.Add(list);
+
+        if (input.GameId is int gameId)
+        {
+            // Through the navigation, so that EF fills both halves of the composite key once the list has
+            // its id.
+            db.CustomListItems.Add(new CustomListItem { UserId = userId, List = list, GameId = gameId, AddedAt = now });
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        return CustomListWriteResult.Saved(Summary(list, input.GameId is int added ? [added] : []));
+    }
+
+    public async Task<CustomListWriteResult> UpdateAsync(
+        string userId, string listId, CustomListDetailsDto input, CancellationToken cancellationToken = default)
+    {
+        if (CustomListPolicy.NameProblem(input.Name) is { } nameProblem)
+            return CustomListWriteResult.Refused(nameof(CustomListDetailsDto.Name), nameProblem);
+        if (CustomListPolicy.DescriptionProblem(input.Description) is { } descriptionProblem)
+            return CustomListWriteResult.Refused(nameof(CustomListDetailsDto.Description), descriptionProblem);
+
+        var list = await FindAsync(userId, listId, cancellationToken);
+        if (list is null) return CustomListWriteResult.NotFound;
+
+        var name = CustomListPolicy.NormaliseName(input.Name)!;
+        var description = CustomListPolicy.NormaliseDescription(input.Description);
+        var now = clock.GetUtcNow();
+
+        // Decided from the row as it was read, as a review's withdrawal is: only what was shown can be
+        // taken back. A description added where there was none takes nothing back.
+        var wasShown = Shown(list);
+        var renamed = list.Name != name;
+        var redescribed = list.Description is not null && list.Description != description;
+
+        if (renamed || list.Description != description || list.IsRanked != input.IsRanked) list.UpdatedAt = now;
+
+        list.Name = name;
+        list.Description = description;
+        list.IsRanked = input.IsRanked;
+        list.Visibility = input.Visibility;
+
+        // Stamped once, the first time, and never again: "newest" is built on it (spec §6).
+        if (input.Visibility == CustomListVisibility.Public && list.PublishedAt is null) list.PublishedAt = now;
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Deleted by another of the owner's requests between the read and the write: the same answer as a
+            // list that was never there, rather than a 500 for one that has gone.
+            return CustomListWriteResult.NotFound;
+        }
+
+        if (wasShown)
+        {
+            if (list.Visibility != CustomListVisibility.Public)
+                await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.MadePrivate);
+            else if (renamed)
+                await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Renamed);
+            else if (redescribed)
+                await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Edited);
+        }
+
+        var games = await GameIdsAsync(userId, list.Id, cancellationToken);
+        return CustomListWriteResult.Saved(Summary(list, games.GetValueOrDefault(list.Id) ?? []));
+    }
+
+    public async Task<bool> DeleteAsync(string userId, string listId, CancellationToken cancellationToken = default)
+    {
+        var list = await FindAsync(userId, listId, cancellationToken);
+        if (list is null) return false;
+
+        // The games on it, and every report of it, go by the database's cascade.
+        db.CustomLists.Remove(list);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Already deleted by another request: the list is gone, which is what was asked, and that
+            // request owes the withdrawal.
+            return false;
+        }
+
+        // Whatever it was when this read it, as a review's delete (ADR 0058 §1): another request of the
+        // owner's can publish it between that read and the delete. Asked of the profile after the commit.
+        await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Deleted);
+        return true;
+    }
+
+    public async Task<CustomListAddResult> AddGameAsync(
+        string userId, string listId, int gameId, CancellationToken cancellationToken = default)
+    {
+        var list = await FindAsync(userId, listId, cancellationToken);
+        if (list is null) return CustomListAddResult.NotFound;
+
+        // Already there, from a second press or another tab: that is the answer, and the moment and place
+        // it already has, which the tab asking cannot otherwise learn.
+        if (await ItemAsync(list.Id, gameId, cancellationToken) is { } existing) return CustomListAddResult.Added(existing);
+
+        if (await db.CustomListItems.CountAsync(i => i.CustomListId == list.Id, cancellationToken) >= CustomListPolicy.MaxGames)
+        {
+            return CustomListAddResult.Refused(
+                $"This list holds {CustomListPolicy.MaxGames} games, which is as many as a list can. Take one off to make room.");
+        }
+
+        var now = clock.GetUtcNow();
+        var item = new CustomListItem { CustomListId = list.Id, UserId = userId, GameId = gameId, AddedAt = now };
+        db.CustomListItems.Add(item);
+        list.UpdatedAt = now;
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Two requests both passed the check above and only one insert could win the key: losing that race
+            // is the answer above, not a 500 — confirmed by reading again rather than by a provider's error
+            // code, as GameAxisStore does, so anything else is rethrown. A list deleted meanwhile is the 404.
+            db.ChangeTracker.Clear();
+
+            if (await ItemAsync(list.Id, gameId, cancellationToken) is { } winner) return CustomListAddResult.Added(winner);
+            if (await FindAsync(userId, listId, cancellationToken) is null) return CustomListAddResult.NotFound;
+            throw;
+        }
+
+        return CustomListAddResult.Added(new CustomListItemAddedDto(item.AddedAt, item.Position, item.Note));
+    }
+
+    public async Task<bool> RemoveGameAsync(
+        string userId, string listId, int gameId, CancellationToken cancellationToken = default)
+    {
+        var list = await FindAsync(userId, listId, cancellationToken);
+        if (list is null) return false;
+
+        var item = await db.CustomListItems
+            .FirstOrDefaultAsync(i => i.UserId == userId && i.CustomListId == list.Id && i.GameId == gameId, cancellationToken);
+        if (item is null) return false;
+
+        db.CustomListItems.Remove(item);
+        list.UpdatedAt = clock.GetUtcNow();
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Taken off already, or the list deleted, by another request: the game is off it either way, and
+            // that request owes whatever withdrawal there was.
+            return false;
+        }
+
+        if (Shown(list)) await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Edited);
+        return true;
+    }
+
+    public async Task<bool> SetNoteAsync(
+        string userId, string listId, int gameId, string? note, CancellationToken cancellationToken = default)
+    {
+        // The DTO's attribute refused a note the policy would not take; this is for any other caller.
+        if (CustomListPolicy.NoteProblem(note) is not null) return false;
+
+        var list = await FindAsync(userId, listId, cancellationToken);
+        if (list is null) return false;
+
+        var item = await db.CustomListItems
+            .FirstOrDefaultAsync(i => i.UserId == userId && i.CustomListId == list.Id && i.GameId == gameId, cancellationToken);
+        if (item is null) return false;
+
+        var next = CustomListPolicy.NormaliseNote(note);
+        if (item.Note == next) return true;
+
+        // Only a note the page has shown can be taken back: writing one where there was none withdraws nothing.
+        var takesBack = item.Note is not null && Shown(list);
+
+        item.Note = next;
+        list.UpdatedAt = clock.GetUtcNow();
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
+
+        if (takesBack) await withdrawals.ListWithdrawnAsync(userId, ListWithdrawal.Edited);
+        return true;
+    }
+
+    /// <remarks>
+    /// The list's own games are the list, so the only game passed over is one taken off since the client last
+    /// looked. The store scopes to the owner in its own predicate (ADR 0054), and an order is not a withdrawal:
+    /// a ranked list's new numbers wait out the edge's window like any other change of content.
+    /// </remarks>
+    public async Task<bool> SetPositionsAsync(
+        string userId, string listId, IReadOnlyCollection<PositionDto> positions, CancellationToken cancellationToken = default)
+    {
+        var list = await FindAsync(userId, listId, cancellationToken);
+        if (list is null) return false;
+
+        // In the store's save, so the list's moment moves with its order or not at all.
+        list.UpdatedAt = clock.GetUtcNow();
+
+        await HandOrderStore.WriteAsync(
+            db, db.CustomListItems.Where(i => i.CustomListId == list.Id), userId, positions, cancellationToken);
+        return true;
+    }
+
+    /// <summary>The owner's list of this public id, tracked, or null — for one that cannot be an id, without a query.</summary>
+    private async Task<CustomList?> FindAsync(string userId, string listId, CancellationToken cancellationToken) =>
+        PublicIdPolicy.IsWellFormed(listId)
+            ? await db.CustomLists.FirstOrDefaultAsync(l => l.UserId == userId && l.PublicId == listId, cancellationToken)
+            : null;
+
+    /// <summary>
+    /// Whether anybody but the owner could see the list as it was read: public and not hidden. The profile's
+    /// gate is <see cref="ProfileWithdrawals"/>'s, which asks after the commit.
+    /// </summary>
+    private static bool Shown(CustomList list) =>
+        list.Visibility == CustomListVisibility.Public && list.HiddenAt is null;
+
+    private Task<CustomListItemAddedDto?> ItemAsync(int listId, int gameId, CancellationToken cancellationToken) =>
+        db.CustomListItems
+            .AsNoTracking()
+            .Where(i => i.CustomListId == listId && i.GameId == gameId)
+            .Select(i => new CustomListItemAddedDto(i.AddedAt, i.Position, i.Note))
+            .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>The games on each of the owner's lists, or on one of them, in each list's order.</summary>
+    private async Task<Dictionary<int, List<int>>> GameIdsAsync(
+        string userId, int? listId, CancellationToken cancellationToken)
+    {
+        var items = db.CustomListItems.AsNoTracking().Where(i => i.UserId == userId);
+        if (listId is int id) items = items.Where(i => i.CustomListId == id);
+
+        var rows = await InListOrder(items)
+            .Select(i => new { i.CustomListId, i.GameId })
+            .ToListAsync(cancellationToken);
+
+        // GroupBy keeps the order of the rows within each group, which is each list's own.
+        return rows
+            .GroupBy(r => r.CustomListId)
+            .ToDictionary(g => g.Key, g => g.Select(r => r.GameId).ToList());
+    }
+
+    /// <summary>
+    /// A public id no list holds yet. Drawn as a profile's is; with 30^12 of them a second draw is all but
+    /// never needed, and the unique index refuses a clash between two creates at once regardless.
+    /// </summary>
+    private async Task<string> FreePublicIdAsync(CancellationToken cancellationToken)
+    {
+        for (var draw = 1; ; draw++)
+        {
+            var id = PublicIdPolicy.New();
+            if (draw >= IdDraws || !await db.CustomLists.AnyAsync(l => l.PublicId == id, cancellationToken)) return id;
+        }
+    }
+
+    internal static OwnCustomListDto Summary(CustomList list, IReadOnlyList<int> gameIds) =>
+        new(
+            list.PublicId,
+            list.Name,
+            list.Description,
+            list.Visibility,
+            list.IsRanked,
+            list.CreatedAt,
+            list.UpdatedAt,
+            list.PublishedAt,
+            list.HiddenAt is not null,
+            gameIds);
+}

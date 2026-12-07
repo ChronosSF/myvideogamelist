@@ -84,4 +84,36 @@ public class UsersController(IPublicProfileService profiles) : ControllerBase
         var favourites = await profiles.GetFavouritesAsync(publicId, cancellationToken);
         return favourites is null ? NotFound() : Ok(favourites);
     }
+
+    /// <summary>
+    /// The custom lists that user has published, newest first, each with its first covers (ADR 0117).
+    /// </summary>
+    /// <remarks>
+    /// Not paged: an account holds three lists, or an admin's few more. The count on the profile document
+    /// decides whether the section appears, and this is the half that needs the game cache.
+    /// </remarks>
+    [HttpGet("{publicId}/lists")]
+    public async Task<ActionResult<PublicCustomListsDto>> GetLists(
+        string publicId, CancellationToken cancellationToken)
+    {
+        var lists = await profiles.GetListsAsync(publicId, cancellationToken);
+        return lists is null ? NotFound() : Ok(lists);
+    }
+
+    /// <summary>
+    /// One published list, with its games in its owner's order: the page at
+    /// <c>/u/{publicId}/{userName}/lists/{listId}/{name}</c>.
+    /// </summary>
+    /// <remarks>
+    /// A private list, a hidden one, one on a private profile, an id nobody holds and one that cannot be an
+    /// id are one 404, so this cannot be used to ask whether a list exists (spec §6). The same answer for
+    /// every reader, its owner included, which is what lets the page be kept at the edge.
+    /// </remarks>
+    [HttpGet("{publicId}/lists/{listId}")]
+    public async Task<ActionResult<PublicCustomListDto>> GetList(
+        string publicId, string listId, CancellationToken cancellationToken)
+    {
+        var list = await profiles.GetListAsync(publicId, listId, cancellationToken);
+        return list is null ? NotFound() : Ok(list);
+    }
 }

@@ -35,6 +35,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ComingSoonPick> ComingSoonPicks { get; set; }
     public DbSet<ContentReport> ContentReports { get; set; }
     public DbSet<CuratedEvent> CuratedEvents { get; set; }
+    public DbSet<CustomList> CustomLists { get; set; }
+    public DbSet<CustomListItem> CustomListItems { get; set; }
     public DbSet<ImportJob> ImportJobs { get; set; }
     public DbSet<ImportRow> ImportRows { get; set; }
     public DbSet<ListStatus> ListStatuses { get; set; }
@@ -142,6 +144,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         ConfigureContentReports(modelBuilder);
         ConfigureImports(modelBuilder);
         ConfigureTags(modelBuilder);
+        ConfigureCustomLists(modelBuilder);
 
         // UserListSortPreference: one row per (user, status); no row means the default sort
         modelBuilder.Entity<UserListSortPreference>().HasKey(p => new { p.UserId, p.StatusId });
@@ -577,8 +580,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     /// </summary>
     /// <remarks>
     /// The reporter's own rows, by <c>UserId</c>, so they cascade from the reporter's account and are in
-    /// the reporter's export, as the guard requires. What is reported is one of two optional pointers,
-    /// both cascading: a review its author deletes, or an account deleted, leaves nothing to moderate.
+    /// the reporter's export, as the guard requires. What is reported is one of three optional pointers,
+    /// all cascading: a review or a list its author deletes, or an account deleted, leaves nothing to
+    /// moderate. The list is the third since ADR 0117.
     /// </remarks>
     private static void ConfigureContentReports(ModelBuilder modelBuilder)
     {
@@ -603,10 +607,15 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             .HasForeignKey(r => r.ProfileUserId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        reports.HasOne(r => r.CustomList)
+            .WithMany()
+            .HasForeignKey(r => r.CustomListId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         // One report of each thing per reader: reporting it again replaces the reason and the note.
-        // Two partial indexes rather than one over both pointers, because PostgreSQL holds two nulls
-        // distinct, so a single index would let a reader report one profile any number of times. The
-        // admin's reads, every report of one review or one profile, go through the indexes each
+        // A partial index per pointer rather than one over all of them, because PostgreSQL holds two
+        // nulls distinct, so a single index would let a reader report one profile any number of times.
+        // The admin's reads, every report of one review, profile or list, go through the indexes each
         // pointer's foreign key has of its own.
         reports.HasIndex(r => new { r.UserId, r.ReviewId })
             .IsUnique()
@@ -614,13 +623,17 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         reports.HasIndex(r => new { r.UserId, r.ProfileUserId })
             .IsUnique()
             .HasFilter("\"ProfileUserId\" IS NOT NULL");
+        reports.HasIndex(r => new { r.UserId, r.CustomListId })
+            .IsUnique()
+            .HasFilter("\"CustomListId\" IS NOT NULL");
 
         reports.ToTable(t =>
         {
-            // About one thing: a review, or a profile, and never both or neither.
+            // About one thing: a review, a profile or a list, and never two of them or none. Counted rather
+            // than compared, since a `<>` between two nulls' tests says "exactly one" only of two pointers.
             t.HasCheckConstraint(
                 "CK_ContentReports_OneSubject",
-                "(\"ReviewId\" IS NULL) <> (\"ProfileUserId\" IS NULL)");
+                "num_nonnulls(\"ReviewId\", \"ProfileUserId\", \"CustomListId\") = 1");
             t.HasCheckConstraint(
                 "CK_ContentReports_Reason",
                 $"\"Reason\" IN ({string.Join(", ", ReportReason.All.Select(reason => $"'{reason}'"))})");
@@ -776,6 +789,93 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         // The reads are "every link of this account" (the lists, the counts, the export) and "this tag's
         // links" (a delete). The foreign keys already index (TagId, UserId) and (UserGameEntryId, UserId),
         // and the account's own foreign key indexes UserId, so nothing more is declared.
+    }
+
+    /// <summary>
+    /// A member's own lists of games and what is on them: the entry-and-child shape once more (ADR 0117).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Both tables are user-owned, cascade from the account through their own <c>UserId</c>, and are in the
+    /// export manifest (ADR 0024). An item reaches its list by <c>(CustomListId, UserId)</c>, so a game on
+    /// one account's list is always that account's row, as a tag's link is (ADR 0025). No foreign key from
+    /// an item to an entry: a list may hold a game its owner never logged.
+    /// </para>
+    /// <para>
+    /// No check constraint on the words. Their rules are <see cref="CustomListPolicy"/>'s on the way in and
+    /// the columns' lengths are what the database holds, as for a tag's name.
+    /// </para>
+    /// </remarks>
+    private static void ConfigureCustomLists(ModelBuilder modelBuilder)
+    {
+        var lists = modelBuilder.Entity<CustomList>();
+
+        lists.HasKey(l => l.Id);
+        lists.Property(l => l.Name).HasMaxLength(CustomListPolicy.NameMaxLength);
+        lists.Property(l => l.Description).HasMaxLength(CustomListPolicy.DescriptionMaxLength);
+
+        // A list's address. Unique, because it is the one thing a list is looked up by, and always sent by
+        // the application, drawn by PublicIdPolicy as a profile's is. No default: nothing but this release
+        // and later ones writes a list.
+        lists.Property(l => l.PublicId).HasMaxLength(PublicIdPolicy.Length);
+        lists.HasIndex(l => l.PublicId).IsUnique();
+
+        // The default stated to the database as well as in the service, for the reason the profile's is: a
+        // row a fixture or a support script inserts is private too.
+        lists.Property(l => l.Visibility)
+            .HasMaxLength(16)
+            .HasDefaultValue(CustomListVisibility.Private);
+
+        // The alternate key an item's composite foreign key points at. Uniqueness is already guaranteed by
+        // Id alone; this exists only to be referenced, as the entry's does.
+        lists.HasAlternateKey(l => new { l.Id, l.UserId });
+
+        lists.HasOne(l => l.User)
+            .WithMany()
+            .HasForeignKey(l => l.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // An account's lists, the owner's read and the profile's, in the order they are shown. The account's
+        // own foreign key would index UserId alone; this one leads with it and serves both.
+        lists.HasIndex(l => new { l.UserId, l.CreatedAt });
+
+        lists.ToTable(t =>
+        {
+            // As the review's: the column outlives any one validation attribute, and a row saying something
+            // else would be treated as private by every read that compares against a literal.
+            t.HasCheckConstraint("CK_CustomLists_Visibility", "\"Visibility\" IN ('public', 'private')");
+
+            // Every id the length and alphabet PublicIdPolicy says, as a profile's is held.
+            t.HasCheckConstraint("CK_CustomLists_PublicId", PublicIdPolicy.CheckConstraintSql);
+        });
+
+        // The admin page's list of hidden lists, as the reviews' has. Partial, so it holds only those.
+        lists.HasIndex(l => l.HiddenAt).HasFilter("\"HiddenAt\" IS NOT NULL");
+
+        var items = modelBuilder.Entity<CustomListItem>();
+
+        // A game is on a list once or not at all, so the pair is the key and adding it again is refused
+        // rather than counted twice — which is what makes the add idempotent.
+        items.HasKey(i => new { i.CustomListId, i.GameId });
+        items.Property(i => i.Note).HasMaxLength(CustomListPolicy.NoteMaxLength);
+
+        items.HasOne(i => i.User)
+            .WithMany()
+            .HasForeignKey(i => i.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        items.HasOne(i => i.List)
+            .WithMany()
+            .HasForeignKey(i => new { i.CustomListId, i.UserId })
+            .HasPrincipalKey(l => new { l.Id, l.UserId })
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Every list that holds one game, the question the game page's section and the browser's "by game"
+        // will ask (spec §10.3). Nothing else here leads with the game.
+        items.HasIndex(i => i.GameId);
+
+        // The third hand order keeps to the bounds the backlog's and the showcase's do (ADR 0054, 0064).
+        items.ToTable(t => t.HasCheckConstraint("CK_CustomListItems_Position_Range", PositionInRange));
     }
 
     private static void ConfigureUserGameEvents(ModelBuilder modelBuilder)

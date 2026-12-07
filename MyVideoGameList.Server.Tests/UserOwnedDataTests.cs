@@ -181,6 +181,8 @@ public class UserOwnedDataTests
         Assert.Equal(
             [
                 nameof(ContentReport),
+                nameof(CustomList),
+                nameof(CustomListItem),
                 nameof(ImportJob),
                 nameof(ImportRow),
                 nameof(Review),

@@ -64,6 +64,11 @@ public class PublicProfileService(
             .AsNoTracking()
             .CountAsync(f => f.UserId == user.Id, cancellationToken);
 
+        // Nor about custom lists: the published ones, by the predicate every public read of a list draws.
+        var lists = await PublicProfileContent.PublishedLists(db)
+            .AsNoTracking()
+            .CountAsync(l => l.UserId == user.Id, cancellationToken);
+
         // Copied across field by field on purpose — see PublicProfileDto for why this is not a
         // cast, a mapper or a subset attribute. The three things the owner wrote about themselves
         // come straight off the account row, as the handle does: nothing else is read to show them.
@@ -91,7 +96,8 @@ public class PublicProfileService(
                 figures.Playtime.WithHours),
             Reviews: reviews,
             Favourites: favourites,
-            Listed: listed);
+            Listed: listed,
+            Lists: lists);
     }
 
     public async Task<PublicFavouritesDto?> GetFavouritesAsync(
@@ -188,6 +194,126 @@ public class PublicProfileService(
             .ToList();
 
         return new PublicReviewsDto(user.UserName!, reviews, total, wanted, ReviewsPerPage);
+    }
+
+    /// <summary>
+    /// How many covers a list's card on the profile shows: a row of them, enough to recognise it by.
+    /// </summary>
+    internal const int CoversPerList = 4;
+
+    public async Task<PublicCustomListsDto?> GetListsAsync(
+        string publicId, CancellationToken cancellationToken = default)
+    {
+        var user = await FindPublicAsync(publicId, cancellationToken);
+        if (user is null) return null;
+
+        // Scoped on the list's own UserId, in the predicate, and through the one predicate every public read
+        // of a list draws (spec §6). Newest published first; the id breaks a tie, as the browser's cursor will.
+        var lists = await PublicProfileContent.PublishedLists(db)
+            .AsNoTracking()
+            .Where(l => l.UserId == user.Id)
+            .OrderByDescending(l => l.PublishedAt)
+            .ThenByDescending(l => l.Id)
+            .Select(l => new { l.Id, l.PublicId, l.Name, l.Description, l.IsRanked, l.PublishedAt })
+            .ToListAsync(cancellationToken);
+
+        if (lists.Count == 0) return new PublicCustomListsDto(user.UserName!, []);
+
+        var ids = lists.Select(l => l.Id).ToList();
+        var items = await CustomListService.InListOrder(db.CustomListItems
+                .AsNoTracking()
+                .Where(i => i.UserId == user.Id && ids.Contains(i.CustomListId)))
+            .Select(i => new { i.CustomListId, i.GameId })
+            .ToListAsync(cancellationToken);
+        var byList = items.GroupBy(i => i.CustomListId).ToDictionary(g => g.Key, g => g.Select(i => i.GameId).ToList());
+
+        // A few more than shown are asked for, so a game the cache cannot describe leaves no gap in the row.
+        var wanted = byList.Values.SelectMany(games => games.Take(CoversPerList * 2)).Distinct().ToList();
+        var games = wanted.Count == 0
+            ? []
+            : (await gameCache.GetGamesAsync(wanted, cancellationToken)).ToDictionary(g => g.Id);
+
+        return new PublicCustomListsDto(
+            user.UserName!,
+            lists
+                .Select(l =>
+                {
+                    var onIt = byList.GetValueOrDefault(l.Id) ?? [];
+                    return new PublicCustomListSummaryDto(
+                        l.PublicId,
+                        l.Name,
+                        l.Description,
+                        l.IsRanked,
+                        // Never null here: a public list was stamped when it was first made public.
+                        l.PublishedAt ?? default,
+                        onIt.Count,
+                        onIt
+                            .Where(games.ContainsKey)
+                            .Take(CoversPerList)
+                            .Select(id => new GameRefDto(id, games[id].Title, games[id].CoverImageUrl))
+                            .ToList());
+                })
+                .ToList());
+    }
+
+    public async Task<PublicCustomListDto?> GetListAsync(
+        string publicId, string listId, CancellationToken cancellationToken = default)
+    {
+        // Two ids that cannot be ids are the same 404 as ones nobody holds, answered without a query.
+        if (!PublicIdPolicy.IsWellFormed(publicId) || !PublicIdPolicy.IsWellFormed(listId)) return null;
+
+        // All three gates and both ids in one predicate: a private list, a hidden one, one on a private
+        // profile and one under somebody else's id are the same null, so the page cannot be used to ask
+        // whether a list exists (spec §6).
+        var list = await PublicProfileContent.PublishedLists(db)
+            .AsNoTracking()
+            .Where(l => l.PublicId == listId && l.User.PublicId == publicId)
+            .Select(l => new
+            {
+                l.Id,
+                l.UserId,
+                l.PublicId,
+                l.Name,
+                l.Description,
+                l.IsRanked,
+                l.PublishedAt,
+                l.UpdatedAt,
+                Owner = new PublicCustomListOwnerDto(l.User.PublicId, l.User.UserName!, l.User.DisplayName, l.User.AvatarUrl),
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (list is null) return null;
+
+        var items = await CustomListService.InListOrder(db.CustomListItems
+                .AsNoTracking()
+                .Where(i => i.UserId == list.UserId && i.CustomListId == list.Id))
+            .Select(i => new { i.GameId, i.Note })
+            .ToListAsync(cancellationToken);
+
+        var games = items.Count == 0
+            ? []
+            : (await gameCache.GetGamesAsync(items.Select(i => i.GameId).Distinct().ToList(), cancellationToken))
+                .ToDictionary(g => g.Id);
+
+        // A game the cache cannot describe is left out, as a favourite is, and still counted in the total:
+        // the count is about what the owner chose, not what a third party can still describe.
+        return new PublicCustomListDto(
+            list.PublicId,
+            list.Name,
+            list.Description,
+            list.IsRanked,
+            list.PublishedAt ?? default,
+            list.UpdatedAt,
+            list.Owner,
+            items.Count,
+            items
+                .Where(i => games.ContainsKey(i.GameId))
+                .Select(i =>
+                {
+                    var game = games[i.GameId];
+                    return new PublicCustomListGameDto(game.Id, game.Title, game.CoverImageUrl, game.ReleaseDate, i.Note);
+                })
+                .ToList());
     }
 
     /// <summary>

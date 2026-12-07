@@ -2,14 +2,15 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MyVideoGameList.Server.DTOs;
+using MyVideoGameList.Server.Models;
 using MyVideoGameList.Server.Security;
 using MyVideoGameList.Server.Services;
 
 namespace MyVideoGameList.Server.Controllers;
 
 /// <summary>
-/// The admin page's moderation card: what readers reported, a review hidden or shown again, a profile's
-/// display name, picture or bio cleared, and reports dismissed (ADR 0076).
+/// The admin page's moderation card: what readers reported, a review or a custom list hidden or shown again,
+/// a profile's display name, picture or bio cleared, and reports dismissed (ADR 0076, 0117).
 /// </summary>
 /// <remarks>
 /// Behind <see cref="AdminPolicy"/> from the class, as every admin controller is, and a test finds it by its
@@ -65,6 +66,26 @@ public class ModerationAdminController(IModerationService moderation) : Controll
         [StringLength(450, MinimumLength = 1)] string accountId, CancellationToken cancellationToken)
     {
         await moderation.DismissProfileReportsAsync(accountId, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>A list is named by its public id, the only id of one that leaves the server.</summary>
+    [HttpPut("lists/{listId}/hidden")]
+    public async Task<IActionResult> HideList(
+        [StringLength(PublicIdPolicy.Length, MinimumLength = 1)] string listId, CancellationToken cancellationToken) =>
+        await moderation.HideListAsync(listId, cancellationToken) ? NoContent() : NotFound();
+
+    [HttpDelete("lists/{listId}/hidden")]
+    public async Task<IActionResult> ShowList(
+        [StringLength(PublicIdPolicy.Length, MinimumLength = 1)] string listId, CancellationToken cancellationToken) =>
+        await moderation.ShowListAsync(listId, cancellationToken) ? NoContent() : NotFound();
+
+    /// <summary>Answered whether or not anything was left to dismiss, as a review's dismissal is.</summary>
+    [HttpDelete("lists/{listId}/reports")]
+    public async Task<IActionResult> DismissList(
+        [StringLength(PublicIdPolicy.Length, MinimumLength = 1)] string listId, CancellationToken cancellationToken)
+    {
+        await moderation.DismissListReportsAsync(listId, cancellationToken);
         return NoContent();
     }
 }

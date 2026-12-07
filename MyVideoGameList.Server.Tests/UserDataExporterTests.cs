@@ -778,8 +778,8 @@ public class UserDataExporterTests
 
         Assert.Equal(
             [
-                new ContentReportExportDto("alex", 21, ReportReason.Spam, null, Now.AddDays(-1)),
-                new ContentReportExportDto("alex", null, ReportReason.Impersonation, "Not them.", Now),
+                new ContentReportExportDto("alex", 21, ReportReason.Spam, null, Now.AddDays(-1), null),
+                new ContentReportExportDto("alex", null, ReportReason.Impersonation, "Not them.", Now, null),
             ],
             export.Reports);
     }

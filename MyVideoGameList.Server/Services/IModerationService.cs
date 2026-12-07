@@ -45,4 +45,16 @@ public interface IModerationService
 
     /// <summary>Deletes every open report of a profile, changing nothing else.</summary>
     Task DismissProfileReportsAsync(string accountId, CancellationToken cancellationToken = default);
+
+    /// <summary>Hides a custom list from every reader but its owner and answers its reports (ADR 0117).</summary>
+    /// <returns>
+    /// False when there is no such list, or it is not hidden and nobody has an open report of it, as for a review.
+    /// </returns>
+    Task<bool> HideListAsync(string listId, CancellationToken cancellationToken = default);
+
+    /// <summary>Shows a hidden list again, under whatever gates its owner has set.</summary>
+    Task<bool> ShowListAsync(string listId, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes every open report of a list, changing nothing else.</summary>
+    Task DismissListReportsAsync(string listId, CancellationToken cancellationToken = default);
 }
