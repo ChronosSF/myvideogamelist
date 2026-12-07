@@ -42,6 +42,7 @@ library: "games everyone should play" may hold games its author never logged.
 | The home page | A section of members' lists, newest first, with the admin's picks ahead (§10.2) |
 | The game page | A game's page names the lists it is on, most liked first (§10.3) |
 | Curated lists | The admin seeds the feature with lists of their own, made from pasted lines on the admin page (§13) |
+| The address | A published list has a short address of its own, `/list/{listId}/{name}`, not one under its owner's profile (§7, §11) |
 
 ## 3. The data
 
@@ -115,8 +116,8 @@ list private and public again does not move it to the front.
 
 A list is addressed by a `PublicId`: twelve characters from `PublicIdPolicy`'s alphabet, drawn the
 same way as a profile's. The row's own `Id` never leaves the server, the admin's acts included. The name
-in an address is for people and is never looked up: any other spelling, of the owner's name or the
-list's, or none, is redirected to the current one (0096). The list's part is made on the client
+in an address is for people and is never looked up: any other spelling, or none, is redirected to the
+current one, kept by nobody, as the profile's is (0096). The list's part is made on the client
 (`listSlug`): lower case, accents off, every run of anything that is not a letter or a digit one hyphen,
 letters of every script kept, at most sixty characters; a name with no letter or digit has none, and the
 address ends at the id.
@@ -125,7 +126,7 @@ address ends at the id.
 |---|---|---|---|
 | `/lists/own` | The owner's lists, and "New list" | In the browser, signed in | `private, no-store`, `noindex` |
 | `/lists/own/{listId}` | The owner's editor for one list | In the browser, signed in | `private, no-store`, `noindex` |
-| `/u/{publicId}/{userName}/lists/{listId}/{name}` | The published list, for everybody | On the server, anonymously | `CACHE_PROFILE` |
+| `/list/{listId}/{name}` | The published list, for everybody | On the server, anonymously | `CACHE_PROFILE` |
 | `/lists/community` | The browser of members' lists (§10.1) | On the server, anonymously | Not kept at the edge |
 
 **Two pages, as a profile is two pages.** The public page's loader sends no cookie, because the
@@ -133,11 +134,15 @@ render is the same for every reader and is kept at the edge. So it cannot be the
 a private list has no page there at all. The owner edits at `/lists/own/…`, and the public page
 shows its owner an "Edit" link after hydration.
 
-**The public page lives under its owner's profile address on purpose.** Every withdrawal a profile
-already makes — made private, renamed, deleted, cleared by an admin, and the sweep at a task's start
-— invalidates `/u/{publicId}*` (0058). A list under that prefix leaves the edge with its owner's
-profile at no cost and with no new path. At an address of its own it would need a path a list on
-every one of those events.
+**The published page has a short address of its own**, decided on 2026-12-07 over the alternative
+of nesting it under its owner's `/u/{publicId}/…`: it is the link people share, and one id reads
+better than two. The price is in §11. Every withdrawal a profile already makes invalidates
+`/u/{publicId}*` (0058), and a list at its own address is not under that prefix, so it has to be
+named in each of them.
+
+`/list/…` and `/lists…` differ by a letter, and the edge tells them apart: `/lists*` is passed
+through uncached, and `/list/…` is not under that pattern, so a published page is kept like any
+other. The pattern must stay as it is.
 
 **The owner's pages and the browser sit under `/lists`**, which the edge already passes through
 uncached with every query string (`Edge.cs`). That matters twice: the navigation bar has no room
@@ -229,23 +234,34 @@ figure counts what the page shows (#346).
 ## 11. Withdrawal and the cache
 
 The published page is kept at the edge as a profile is, so what leaves a list has to leave the edge.
-`ProfileWithdrawals` gains the list's events, each after its commit and none able to fail the write:
+It is not under its owner's `/u/{publicId}` (§7), so no path a profile sends today reaches it, and
+four things have to name it. Each is sent after its commit, and none can fail the write.
+
+**The list's own events** send `/list/{listId}*`:
 
 | Event | Sent |
 |---|---|
 | The owner makes it private, deletes it, takes a game off it, or changes its name, description or a note | Paced, as a review's withdrawal is (0081) |
 | An admin hides it | At once |
 
-The path is the owner's `/u/{publicId}*`, the one a review's withdrawal sends, so an account's
-withdrawals still merge into one path while they wait. Adding a game is not a withdrawal and sends
-nothing, nor does a new order, nor a description or a note written where there was none: only what the
-page has shown can be taken back.
+Adding a game is not a withdrawal and sends nothing, nor does a new order, nor a description or a note
+written where there was none: only what the page has shown can be taken back. "Has published" is a
+list that is public and not hidden now: one made private or hidden sent its own path when it was.
 
-**The lists sitemap goes too where a list's line in it changes or leaves.** Each line of
-`/sitemaps/lists-N.xml` names its owner's profile and the list's name, and the file is kept for a
-profile's window. So `/sitemaps/lists-*` is sent with a list made private, renamed, deleted or hidden,
-and with each of the three profile events that already sent the profile files (made private, renamed,
-deleted). This was not in the agreed shape; ADR 0117 §4 records why.
+**The owner's events** send the path of every list the account has published, beside the profile's
+own: the profile made private, the account renamed, the account deleted, and a change or an admin's
+clearing of whatever of the owner's the page shows beside the handle. The page names its owner, so
+it is stale the moment any of those is. That is one path a published list, where the profile's own
+path would have covered them all; with a cap of three it is at most three more, and each counts
+against the invalidator's daily limit. The admin's account has no cap, and its events are rare.
+
+**The sweep at a task's start**, which sends `/u/*`, sends `/list/*` with it, and the list files beside
+the profile files: an owner's at-once event can be waiting in the queue of a task that died, as the
+profile files' reason for being there already says (four paths a start; ADR 0117 §4).
+
+**The sitemap's list files**, `/sitemaps/lists-*`, go with the owner's three at-once events, as the
+profile files do. After a single list's withdrawal its file may name the page for as long as the
+file is kept, which costs a crawler one 404.
 
 The browser, the home section and the game page's section hold no copy anywhere, by §10.
 
