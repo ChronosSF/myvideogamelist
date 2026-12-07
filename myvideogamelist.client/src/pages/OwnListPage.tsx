@@ -48,7 +48,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 /**
  * `/lists/own/{listId}`: the owner's editor for one list (`specs/custom-lists.md` §5 to §8, ADR 0117). Read
  * in the browser, signed in, and kept nowhere: the published page, which is kept at the edge, renders
- * anonymously under the owner's profile and cannot be the editor.
+ * anonymously at its own address, `/list/{listId}`, and cannot be the editor.
  */
 export function OwnListPage() {
     const { listId = '' } = useParams();

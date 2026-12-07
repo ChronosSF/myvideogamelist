@@ -8,7 +8,6 @@ import { useAuth } from '@/hooks/useAuth';
 import { useCustomLists } from '@/hooks/useCustomLists';
 import { customListPath, ownListPath } from '@/lib/customListPath';
 import { formatCountOf } from '@/lib/format';
-import { isProfileAddress } from '@/lib/profilePath';
 import { PRIVATE_NO_STORE } from '@/lib/cache';
 import { NOINDEX } from '@/lib/seo';
 import { LIST_NAME_MAX, type OwnList } from '@/types/customList';
@@ -138,8 +137,8 @@ export function OwnListsPage() {
                                     {visibilityWords(list, profilePublic)}
                                     {list.isRanked && ' · Ranked'}
                                 </span>
-                                {list.visibility === 'public' && !list.hidden && profilePublic && user !== null && isProfileAddress(user) && (
-                                    <Link to={customListPath(user, list)} className="text-link text-sm">See it as others do</Link>
+                                {list.visibility === 'public' && !list.hidden && profilePublic && (
+                                    <Link to={customListPath(list)} className="text-link text-sm">See it as others do</Link>
                                 )}
                             </li>
                         ))}

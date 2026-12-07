@@ -105,7 +105,7 @@ describe('OwnListPage', () => {
         drawn();
 
         expect(await screen.findByRole('link', { name: 'See it as others do' }))
-            .toHaveAttribute('href', `/u/b4kz9q2mxw7c/alex/lists/${LIST}/co-op`);
+            .toHaveAttribute('href', `/list/${LIST}/co-op`);
         expect(screen.queryByText('Nobody can see this until your profile is public.')).not.toBeInTheDocument();
     });
 

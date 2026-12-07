@@ -96,7 +96,7 @@ export interface PublicListOwner {
     avatarUrl: string | null;
 }
 
-/** `GET /api/users/{publicId}/lists/{listId}`: a published list, the same for every reader. */
+/** `GET /api/published-lists/{listId}`: a published list, the same for every reader, at `/list/{listId}/{name}`. */
 export interface PublicList {
     listId: string;
     name: string;

@@ -262,7 +262,7 @@ describe('ModerationCard', () => {
 
             const item = (await screen.findByText('Buy gold at example.test')).closest('li')!;
             expect(within(item).getByRole('link', { name: 'Best games' }))
-                .toHaveAttribute('href', '/u/b4kz9q2mxw7c/alex/lists/q9bdkhz2mx7c/best-games');
+                .toHaveAttribute('href', '/list/q9bdkhz2mx7c/best-games');
             expect(within(item).getByText('Another note.')).toBeInTheDocument();
         });
 

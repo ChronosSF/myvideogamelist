@@ -39,7 +39,7 @@ afterEach(tearDownApi);
 
 describe('CustomListPage loader', () => {
     it('reads the list anonymously and lets the edge keep it as a profile is kept', async () => {
-        const api = stubApi({ [`GET /api/users/${OWNER}/lists/${LIST}`]: () => json(published()) });
+        const api = stubApi({ [`GET /api/published-lists/${LIST}`]: () => json(published()) });
 
         const result = await onTheServer(() => loader(args({})));
 
@@ -48,22 +48,22 @@ describe('CustomListPage loader', () => {
     });
 
     it.each([
-        ['the owner\'s old name', { userName: 'OldName' }],
-        ['the list\'s old name', { listName: 'old-name' }],
-        ['no name for the list', { listName: undefined }],
+        ['an old name', { listName: 'old-name' }],
+        ['the name in other letter case', { listName: 'Co-op-Worth-Finishing' }],
+        ['no name at all', { listName: undefined }],
     ])('redirects %s to the address it has now, kept by nobody', async (_, params) => {
-        stubApi({ [`GET /api/users/${OWNER}/lists/${LIST}`]: () => json(published()) });
+        stubApi({ [`GET /api/published-lists/${LIST}`]: () => json(published()) });
 
         const redirect = await thrownBy(onTheServer(() => loader(args(params))));
 
         expect(redirect.status).toBe(301);
-        expect(redirect.headers.get('Location')).toBe(`/u/${OWNER}/ChronosSF/lists/${LIST}/co-op-worth-finishing`);
+        expect(redirect.headers.get('Location')).toBe(`/list/${LIST}/co-op-worth-finishing`);
         expect(redirect.headers.get('Cache-Control')).toBe(PRIVATE_NO_STORE);
     });
 
     it.each([
-        ['a list id that cannot be one', { listId: 'NOT-AN-ID' }],
-        ['an owner id that cannot be one', { publicId: 'alex' }],
+        ['an id in capitals', { listId: 'Q9BDKHZ2MX7C' }],
+        ['a name where the id should be', { listId: 'co-op' }],
     ])('answers %s with the 404, without asking the API', async (_, params) => {
         const api = stubApi({});
 
@@ -77,14 +77,14 @@ describe('CustomListPage loader', () => {
     it('answers what the API will not show — private, hidden, unknown — as the same 404, before any redirect', async () => {
         stubApi({});
 
-        const notFound = await thrownBy(onTheServer(() => loader(args({ userName: 'OldName' }))));
+        const notFound = await thrownBy(onTheServer(() => loader(args({ listName: 'old-name' }))));
 
         expect(notFound.status).toBe(404);
         expect(notFound.headers.get('Location')).toBeNull();
     });
 
     it('keeps nothing at the edge when no game on the list could be described', async () => {
-        stubApi({ [`GET /api/users/${OWNER}/lists/${LIST}`]: () => json(published({ games: [] })) });
+        stubApi({ [`GET /api/published-lists/${LIST}`]: () => json(published({ games: [] })) });
 
         expect(cachePolicyOf(await onTheServer(() => loader(args({}))))).toBe(PRIVATE_NO_STORE);
     });
@@ -102,7 +102,7 @@ describe('CustomListPage meta', () => {
         expect(tags).toContainEqual({
             tagName: 'link',
             rel: 'canonical',
-            href: `https://myvideogamelist.net/u/${OWNER}/ChronosSF/lists/${LIST}/co-op-worth-finishing`,
+            href: `https://myvideogamelist.net/list/${LIST}/co-op-worth-finishing`,
         });
     });
 
@@ -114,12 +114,12 @@ describe('CustomListPage meta', () => {
 describe('CustomListPage', () => {
     function drawn(list: PublicList) {
         const Stub = createRoutesStub([{
-            path: '/u/:publicId/:userName/lists/:listId/:listName?',
+            path: '/list/:listId/:listName?',
             Component: CustomListPage as unknown as React.ComponentType,
             ErrorBoundary: ErrorBoundary as unknown as React.ComponentType,
             loader: (() => ({ list, site: { siteUrl: null, indexable: false } })) as LoaderFunction,
         }]);
-        render(<Stub initialEntries={[`/u/${OWNER}/ChronosSF/lists/${LIST}/co-op-worth-finishing`]} />);
+        render(<Stub initialEntries={[`/list/${LIST}/co-op-worth-finishing`]} />);
     }
 
     it('draws a ranked list\'s games in its order, numbered, with what its owner said beside each', async () => {

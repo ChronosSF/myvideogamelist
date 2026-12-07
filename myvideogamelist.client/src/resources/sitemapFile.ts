@@ -26,8 +26,8 @@ const STATIC_PATHS = ['/', '/games'];
  * character, or the two disagree about what the page is called. For a game that is the id as a
  * plain integer; for a profile it is its public id and its name as its owner capitalised it, which
  * is what the API returns and what `ProfilePage` builds its canonical URL from, through the same
- * `profilePath` (ADR 0096). For a published list it is its owner's address, its id and its name made into
- * the address's last segment, through `customListPath`, as `CustomListPage` builds it (ADR 0117).
+ * `profilePath` (ADR 0096). For a published list it is its id and its name made into the address's last
+ * segment, `/list/{listId}/{name}`, through `customListPath`, as `CustomListPage` builds it (ADR 0117).
  */
 export async function loader({ params, request, context }: Route.LoaderArgs) {
     const file = sitemapFileFrom(params.file);
@@ -51,15 +51,16 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 
     if (file.kind === 'lists') {
         const lists = await sitemapFeed<SitemapList[]>(context, `/api/sitemap/lists?page=${file.page}`);
-        if (lists === null || !lists.every(list => isProfileAddress(list) && isPublicId(list.listId))) return sitemapUnavailable();
+        // An API a release behind, mid-deploy, sends the owner's halves and no id of the list's own shape: a
+        // failure, uncached, rather than a file of addresses that are not the page's.
+        if (lists === null || !lists.every(list => typeof list.listId === 'string' && isPublicId(list.listId) && typeof list.name === 'string')) {
+            return sitemapUnavailable();
+        }
         if (lists.length === 0) return sitemapNotFound();
 
-        // The profile's window, as the profile files have: each line names a profile and a list its owner
-        // can withdraw, and the API invalidates these files when either is (ADR 0058, 0117).
-        return sitemapXml(
-            urlSet(lists.map(list => `${origin}${customListPath(list, { listId: list.listId, name: list.name })}`)),
-            CACHE_PROFILE,
-        );
+        // The profile's window, as the profile files have: each line is a list its owner can withdraw, and
+        // the API invalidates these files with its owner's three at-once events (ADR 0058, 0117).
+        return sitemapXml(urlSet(lists.map(list => `${origin}${customListPath(list)}`)), CACHE_PROFILE);
     }
 
     const profiles = await sitemapFeed<ProfileAddress[]>(context, `/api/sitemap/profiles?page=${file.page}`);

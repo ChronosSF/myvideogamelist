@@ -85,10 +85,8 @@ export interface SitemapSummary {
     lists?: number;
 }
 
-/** Mirrors `SitemapListDto`: the parts of a published list's address. */
+/** Mirrors `SitemapListDto`: the parts of a published list's address, `/list/{listId}/{name}`. */
 export interface SitemapList {
-    publicId: string;
-    userName: string;
     listId: string;
     name: string;
 }

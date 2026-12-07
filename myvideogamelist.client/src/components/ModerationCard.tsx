@@ -367,7 +367,7 @@ function ReportedListItem({ item, moderation }: { item: ReportedList; moderation
                     <p className="admin-row-name">
                         <span className="admin-kind">List</span>
                         {item.published
-                            ? <Link to={customListPath(item, item)} dir="auto">{item.name}</Link>
+                            ? <Link to={customListPath(item)} dir="auto">{item.name}</Link>
                             : <span dir="auto">{item.name}</span>}
                     </p>
                     <p className="admin-row-meta">

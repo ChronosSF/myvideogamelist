@@ -1,4 +1,4 @@
-# 0117. A custom list is its owner's, private until published, and published under their profile
+# 0117. A custom list is its owner's, private until published, and published at an address of its own
 
 **Status:** Implemented (the first of [`specs/custom-lists.md`](../../specs/custom-lists.md)'s three steps). Builds on
 [0010](0010-monetization-model.md) (the cap), [0018](0018-append-only-status-event-log.md) (a list is not a
@@ -48,39 +48,46 @@ profile, an id nobody holds and one that cannot be an id are the same 404.
 Because profiles are private by default, the editor's visibility card says, where a list is made public, that
 nobody can see it until the profile is public, and offers that change there and then (spec §6).
 
-### 3. Addressed by an id, published under the owner's profile, edited somewhere else
+### 3. Addressed by its own id, at a short address, edited somewhere else
 
 A list has a `PublicId`, drawn as a profile's is (0096), and the row's own `Id` never leaves the server, the
-admin's acts included. Its page is `/u/{publicId}/{userName}/lists/{listId}/{name}`: only the two ids are looked
-up, and any other spelling of either name, or none, is a 301 kept by nobody. The name in the address is made on
-the client (`listSlug`): lower case, accents off, every run of anything that is not a letter or digit one
-hyphen, letters of every script kept, sixty characters at most; a name with no letter or digit at all has no
-segment, and the address ends at the id.
+admin's acts included. Its published page is `/list/{listId}/{name}`, read from
+`GET /api/published-lists/{listId}`: only the id is looked up, and any other spelling of the name, or none, is
+a 301 kept by nobody. The name in the address is made on the client (`listSlug`): lower case, accents off,
+every run of anything that is not a letter or digit one hyphen, letters of every script kept, sixty characters
+at most; a name with no letter or digit at all has no segment, and the address ends at the id.
 
-The page is rendered anonymously and kept at the edge as a profile is (`CACHE_PROFILE`), so it cannot be the
-owner's editor. The owner's pages are `/lists/own` and `/lists/own/{listId}`, which the edge passes through
-uncached, and the published page shows its owner an Edit link after hydration. `/lists` became tabs, "By status"
-and "Your own" (the spec's working labels, §17); the third, members' lists, comes with step three.
+The owner chose this short address over nesting the page under `/u/{publicId}/{userName}/…`, which this step
+first built: it is the link people share, and one id reads better than two. `/list/…` is not under the edge's
+`/lists*` pattern, which passes the owner's pages through uncached, so a published page is kept at the edge
+like any other; that pattern stays as it is.
 
-The page lives under its owner's profile address on purpose: every withdrawal of the profile already
-invalidates `/u/{publicId}*` (0058), so a list leaves the edge with its owner's profile at no cost and with no
-path of its own.
+The page is rendered anonymously and kept as a profile is (`CACHE_PROFILE`), so it cannot be the owner's editor.
+The owner's pages are `/lists/own` and `/lists/own/{listId}`, and the published page shows its owner an Edit
+link after hydration. `/lists` became tabs, "By status" and "Your own" (the spec's working labels, §17); the
+third, members' lists, comes with step three.
 
-### 4. What a list withdraws, and the lists sitemap beside the profile files
+### 4. What a list withdraws, and what its owner's events must name
 
-`ProfileWithdrawals.ListWithdrawnAsync` sends the owner's profile path after a commit, and none of it can fail
-the write. A list made private, renamed or deleted is withdrawn, and so is one edited while shown: a description
-or a note rewritten or cleared, or a game taken off. Writing a description or a note where there was none, adding
-a game, and a new order take nothing back and send nothing. All of the owner's are paced (0081). Making a list
-private is paced too, unlike a profile, because publishing a list is not limited and can be repeated freely, as
-a review can. An admin's hide goes at once.
+The price of the short address is that no path a profile sends reaches it, so four things name it, each after
+its commit and none able to fail the write (spec §11):
 
-The lists sitemap (`/sitemaps/lists-N.xml`, a published list that holds a game) is kept for a profile's window,
-as the profile files are, and every line names a profile and a list's name. So `/sitemaps/lists-*` goes with a
-list made private, renamed, deleted or hidden, and with each of the three profile events that already took the
-profile files: made private, renamed, deleted. A task's start sends it too, beside every profile and the profile
-files, since a task that died could have held a paced list withdrawal: three paths a start, where 0081 §2 had
-two.
+- **The list's own events** send `/list/{listId}*`: made private, renamed, deleted, or edited while shown (a
+  description or a note rewritten or cleared, or a game taken off), paced (0081); an admin's hide at once.
+  Writing a description or a note where there was none, adding a game, and a new order take nothing back and
+  send nothing. Making a list private is paced too, unlike a profile, because publishing a list is not limited
+  and can be repeated freely, as a review can. Nothing is sent for a list on a private profile, which serves
+  nothing and whose going private already named it.
+- **The owner's events** send the path of every list the account has published now (public and not hidden)
+  beside the profile's own: the profile made private or renamed, the account deleted, and its display name,
+  picture or bio changed or cleared, which the list's page shows beside the handle. The deletion reads them
+  before the delete takes them. With a cap of three that is at most three more paths an event.
+- **A task's start** sends `/list/*` beside `/u/*`, and the lists sitemap files beside the profile files: an
+  owner's at-once event that sends them can be waiting in the queue of a task that died, which is why the
+  profile files are there. Four paths a start, where 0081 §2 had two.
+- **The lists sitemap** (`/sitemaps/lists-N.xml`, a published list that holds a game, its lines the list's
+  id and name) is kept for a profile's window and goes with the owner's three at-once events. A list withdrawn
+  on its own may be named there for as long as the file is kept, which costs a crawler one 404.
 
 ### 5. A profile with a list is listed
 
@@ -118,9 +125,10 @@ their public id and their items by the list's, positions as stored. The import d
 
 ## Consequences
 
-- A fourth hand-ordered table, a fourth report subject or a list's address under some other prefix each has a
-  test that fails first: `HandOrderTests`' inventory, `ContentReportModelTests`, and the withdrawal tests that
-  name every path.
+- A fourth hand-ordered table, a fourth report subject or a list's address moved again each has a test that
+  fails first: `HandOrderTests`' inventory, `ContentReportModelTests`, and the withdrawal tests that name every
+  path. An owner's event that the list's page shows and that does not name the lists leaves them stale at the
+  edge for their window: a new one (a display name's colour, say) has to send `PublishedListsAsync`'s paths.
 - The game page's hero clips what overflows it (`overflow: hidden`), so the "Lists" control's panel is drawn
   `fixed` from its button as it opens and closes on a scroll or a resize, as a native select's list does.
 - Steps two and three add `FeaturedLists` and `CustomListLikes`, the admin's card, the browser at

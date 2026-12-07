@@ -30,7 +30,7 @@ describe('ProfileLists', () => {
         );
 
         expect(screen.getByRole('link', { name: 'Co-op worth finishing' }))
-            .toHaveAttribute('href', '/u/b4kz9q2mxw7c/alex/lists/q9bdkhz2mx7c/co-op-worth-finishing');
+            .toHaveAttribute('href', '/list/q9bdkhz2mx7c/co-op-worth-finishing');
         expect(screen.getByText('12 games · Ranked')).toBeInTheDocument();
     });
 

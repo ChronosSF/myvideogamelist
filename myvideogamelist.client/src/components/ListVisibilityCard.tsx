@@ -3,7 +3,6 @@ import { Link } from 'react-router';
 import { CopyLinkButton } from '@/components/CopyLinkButton';
 import { useAuth } from '@/hooks/useAuth';
 import { customListPath } from '@/lib/customListPath';
-import { isProfileAddress } from '@/lib/profilePath';
 import type { CustomListVisibility, OwnList } from '@/types/customList';
 
 interface ListVisibilityCardProps {
@@ -94,10 +93,10 @@ export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) 
                 </div>
             )}
 
-            {isPublic && !list.hidden && profilePublic && user !== null && isProfileAddress(user) && (
+            {isPublic && !list.hidden && profilePublic && (
                 <p className="flex flex-wrap items-center gap-3 text-sm">
-                    <Link to={customListPath(user, list)} className="text-link">See it as others do</Link>
-                    <CopyLinkButton path={customListPath(user, list)} label={`Copy the link to ${list.name}`} />
+                    <Link to={customListPath(list)} className="text-link">See it as others do</Link>
+                    <CopyLinkButton path={customListPath(list)} label={`Copy the link to ${list.name}`} />
                 </p>
             )}
 

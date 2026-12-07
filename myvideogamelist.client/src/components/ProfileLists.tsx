@@ -36,7 +36,7 @@ export function ProfileLists({ owner, count, lists }: ProfileListsProps) {
                 <ul className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
                     {lists.lists.map(list => (
                         <li key={list.listId} className="min-w-0">
-                            <Link to={customListPath(owner, list)} className="group block">
+                            <Link to={customListPath(list)} className="group block">
                                 <span className="flex gap-1" aria-hidden="true">
                                     {list.covers.map(cover => (
                                         <GameCover key={cover.id} url={cover.coverImageUrl} className="w-12 h-16" sizes="3rem" />

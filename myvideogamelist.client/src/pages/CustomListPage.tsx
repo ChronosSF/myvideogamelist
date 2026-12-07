@@ -35,10 +35,11 @@ interface CustomListPageData {
 
 /**
  * Shared-cacheable as a profile is (`CACHE_PROFILE`), because it is identical for every reader: the API
- * behind it varies on nothing but the two ids, and the loader sends no cookie. Its owner sees exactly what a
- * stranger sees, and edits at `/lists/own/{listId}`. A withdrawal does not wait for the window: the page lives
- * under its owner's profile address, which every withdrawal of the profile and of the list invalidates
- * (`specs/custom-lists.md` §11, ADR 0117).
+ * behind it varies on nothing but the list's id, and the loader sends no cookie. Its owner sees exactly what a
+ * stranger sees, and edits at `/lists/own/{listId}`. A withdrawal does not wait for the window: the list's own
+ * events invalidate `/list/{listId}*`, and so does every event of its owner's that this page shows, the
+ * handle and the picture beside it included (`specs/custom-lists.md` §11, ADR 0117). `/list/…` is not under
+ * the edge's `/lists*` pattern, which is passed through uncached, so this page is kept like any other.
  *
  * The fallback fails closed, as the profile's does: this route is its own boundary, so these are the headers
  * its failures go out with.
@@ -70,19 +71,19 @@ export function meta({ loaderData, error }: Route.MetaArgs) {
         site,
         title,
         description,
-        // The ids and names the API answered with, never the URL: the loader has already redirected any other
+        // The id and name the API answered with, never the URL: the loader has already redirected any other
         // spelling here, so this is the address the page is rendered at.
-        path: customListPath(list.owner, list),
+        path: customListPath(list),
     });
 }
 
 /**
  * One request, the list with its owner and its games, read anonymously.
  *
- * **Only the two ids are looked up** (ADR 0096). The owner's name and the list's name after them are for
- * people, so a page asked for under any other spelling of either — an old name, other letter case, none — is
- * a 301 to the address it has now, kept by nobody, as the profile's is. A private list, a hidden one, one on
- * a private profile, an id nobody holds and one that cannot be an id are all one 404 (spec §6).
+ * **Only the list's id is looked up** (ADR 0096, 0117). The name after it is for people, so a page asked for
+ * under any other spelling — an old name, other letter case, none — is a 301 to the address it has now, kept
+ * by nobody, as the profile's is. A private list, a hidden one, one on a private profile, an id nobody holds
+ * and one that cannot be an id are all one 404 (spec §6).
  */
 export async function loader({ params, context }: Route.LoaderArgs) {
     const notFound = () => new Response('Not Found', {
@@ -91,12 +92,12 @@ export async function loader({ params, context }: Route.LoaderArgs) {
         headers: { 'Cache-Control': CACHE_NOT_FOUND },
     });
 
-    const { publicId, listId } = params;
-    if (!isPublicId(publicId) || !isPublicId(listId)) throw notFound();
+    const { listId } = params;
+    if (!isPublicId(listId)) throw notFound();
 
     let response: Response;
     try {
-        response = await loaderFetch(context, `/api/users/${publicId}/lists/${listId}`);
+        response = await loaderFetch(context, `/api/published-lists/${listId}`);
     } catch {
         // The unreachable-API case, which `!response.ok` never reports.
         throw upstreamFailure(context, 'Failed to load this list.');
@@ -107,9 +108,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     const list = (await response.json()) as PublicList;
 
     const slug = listSlug(list.name);
-    if (params.userName !== list.owner.userName || (params.listName ?? '') !== slug) {
-        throw redirectResponse(customListPath(list.owner, list), PRIVATE_NO_STORE);
-    }
+    if ((params.listName ?? '') !== slug) throw redirectResponse(customListPath(list), PRIVATE_NO_STORE);
 
     // A list whose games the game cache could not describe at all reads as empty, and is not kept at the edge
     // like that: caching a degraded render outlives what degraded it, as the profile's favourites are judged.
@@ -134,7 +133,7 @@ export function CustomListPage({ loaderData }: Route.ComponentProps) {
     // anywhere a list can be drawn; a missing provider reads as nobody signed in.
     const user = useContext(AuthContext)?.user ?? null;
     const own = user !== null && user.publicId === owner.publicId;
-    const address = customListPath(owner, list);
+    const address = customListPath(list);
 
     return (
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14 pb-16">

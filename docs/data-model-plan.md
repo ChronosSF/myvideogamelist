@@ -95,7 +95,7 @@ everything built *on top of* other people's reviews and lists.
 | `FeaturedLists` | `(CustomListId, FeaturedAt)`: reference data, as `ComingSoonPicks` is, written only by the admin page and cascading from the list. Step two of the spec | #134 |
 
 `CustomLists` and `CustomListItems` shipped with the first step of #134
-([0117](decisions/0117-a-custom-list-is-its-owners-published-under-their-profile.md)), amended from this
+([0117](decisions/0117-a-custom-list-is-its-owners-private-until-published-at-an-address-of-its-own.md)), amended from this
 plan. A list is `(Id, UserId, PublicId, Name, Description, Visibility, IsRanked, CreatedAt, UpdatedAt,
 PublishedAt, HiddenAt)`: a `PublicId` in place of the `Slug`, since a list is addressed by an id that
 never changes and its name in an address is for people; `PublishedAt` stamped once, so "newest" can be

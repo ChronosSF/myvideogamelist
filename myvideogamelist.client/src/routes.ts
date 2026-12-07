@@ -10,7 +10,7 @@ export default [
         route('yours', 'pages/GameYoursPage.tsx'),
     ]),
     // The reader's games by status, and their own lists, as tabs (`specs/custom-lists.md` §7). The owner edits a
-    // list here, where nothing is kept at the edge; its published page is under its owner's profile, below.
+    // list here, where nothing is kept at the edge; its published page is `/list/…`, below.
     route('lists', 'pages/ListsLayout.tsx', [
         index('pages/ListsPage.tsx'),
         route('own', 'pages/OwnListsPage.tsx'),
@@ -60,9 +60,10 @@ export default [
     // redirected to the one the profile has now. One segment after `/u/` is always an id, never a name.
     route('u/:publicId/:userName?', 'pages/ProfilePage.tsx'),
 
-    // A published custom list, under its owner's profile so that every withdrawal of the profile takes it off
-    // the edge too (ADR 0117). Only the two ids are looked up; both names are redirected to the ones they have now.
-    route('u/:publicId/:userName/lists/:listId/:listName?', 'pages/CustomListPage.tsx'),
+    // A published custom list, at a short address of its own: the link people share (ADR 0117). Only the id is
+    // looked up, and any other name, or none, is redirected to the one it has now. `/list/…`, not `/lists…`,
+    // which the edge passes through uncached: this page is kept like any other, and its withdrawals name it.
+    route('list/:listId/:listName?', 'pages/CustomListPage.tsx'),
 
     // What a crawler reads rather than a person. Resource routes: a loader and no component, so
     // each returns its own Response and none passes through `entry.server.tsx`. Routes rather than
