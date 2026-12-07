@@ -964,8 +964,8 @@ section**:
 - **The section:** a `## Changelog` heading, then a bullet or two of one sentence each, written for
   players in plain words: what changed for them, never how. No issue or pull request numbers, no
   names of files, classes or tables, no GitHub links (the community is on Discord), and no `@`
-  mentions, which are posted as text anyway. It ends at the next heading, and an HTML comment in it
-  says nothing.
+  mentions, which are posted as text anyway. It ends at the next heading or at a "Generated with …"
+  signature line, and an HTML comment in it says nothing.
 - **Keep it true.** When review changes what a pull request does, its section follows. The deploy reads the
   description as it is on the day, so the label and the section can still be edited after the merge,
   until the release. A label with no section posts nothing for that pull request and warns in the
