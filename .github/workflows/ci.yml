@@ -500,6 +500,11 @@ jobs:
         with:
           node-version: '24.x'
 
+      # What a deploy posts to Discord once its release is out, against stand-ins for GitHub and Discord
+      # (ADR 0115). The deploy is the only place it runs for real, and a fault there warns and nothing more.
+      - name: The release announcement
+        run: node --test scripts/changelog.test.mjs
+
       - name: Install the CDK CLI
         run: npm ci --prefix infra --ignore-scripts
 

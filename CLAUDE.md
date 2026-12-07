@@ -100,7 +100,8 @@ scripts/                        Dev-only tools. The seeding tools print SQL to s
                                 a database connection — piping to psql stays a deliberate act.
                                 dev-env.mjs and move-data.mjs are the exceptions: they act on AWS,
                                 through a signed-in CLI profile, and print every command before
-                                running it
+                                running it. changelog.mjs is the deploy's: it posts what a release
+                                brought players to Discord (ADR 0115)
 ROADMAP.md                      Not the plan any more: where it lives (GitHub issues), and the old IDs' map
 .editorconfig  Directory.Build.props  .gitleaks.toml
                                 The house style, NuGet's audit, and what the secret scan allows (ADR 0061)
@@ -947,6 +948,30 @@ records and specs, and what is still open. A follow-up noticed mid-task goes int
 new one, or a checklist line on the feature's — never into a plan file. `ROADMAP.md` is the map
 from the old plan's identifiers (`D12`, `N3`, `P5`, …), which code comments and records still
 cite, to where each item lives now. See `docs/decisions/0041-*`.
+
+## Pull requests and the changelog
+
+A deploy tells the Discord server what it released, in the pull requests' own words: each one it
+carries that has the `changelog` label has its `## Changelog` section posted to `#announcements`
+(`scripts/changelog.mjs`). The owner reviews those words rather than writing them, so **whoever opens a
+pull request decides whether a player would notice it, and if one would, gives it the label and the
+section**:
+
+- **What counts:** something a player can now do, see or rely on, or something that went wrong for
+  them and no longer does. Not infrastructure, dependencies, tests, documents, refactors, the admin's
+  pages, or anything only the owner would see. When unsure, add both: a label is cheaper to remove in
+  review than to remember.
+- **The section:** a `## Changelog` heading, then a bullet or two of one sentence each, written for
+  players in plain words: what changed for them, never how. No issue or pull request numbers, no
+  names of files, classes or tables, no GitHub links (the community is on Discord), and no `@`
+  mentions, which are posted as text anyway. It ends at the next heading, and an HTML comment in it
+  says nothing.
+- **Keep it true.** When review changes what a pull request does, its section follows. The deploy reads the
+  description as it is on the day, so the label and the section can still be edited after the merge,
+  until the release. A label with no section posts nothing for that pull request and warns in the
+  deploy's log.
+
+See `docs/decisions/0115-*`.
 
 ## Decisions
 
