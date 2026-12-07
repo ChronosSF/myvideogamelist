@@ -205,6 +205,12 @@ any other, so build new styling on these from the start:
   running text; `hover:underline-quiet` for a title that is a link; `rule-heavy` for the rule a section
   opens with. Size and spacing stay beside them. A stylesheet takes them with `@apply`, under
   `@reference "../index.css";` at its top.
+- **A dropdown is one of two shapes, and both are utilities in `src/index.css`** (`docs/decisions/0116-*`): a
+  menu or a checkbox panel of ours is `menu-panel` with `menu-item` rows (`menu-item-danger`, `menu-divider`,
+  `menu-heading`, and `menu-highlight` for a combobox's keyboard place), and choosing one value is a native
+  `<select>` with `select-menu`, whose list the browser then draws in those styles. Never a panel or rows of a
+  component's own, and never a picker that replaces a select. A menu with `role="menu"` takes the keys
+  `@/lib/menuKeys` gives it.
 - **Colours that carry meaning are scales named for the meaning,** such as `danger-300` for an
   error's words, and stay the same in every palette. Score colours still come from `@/lib/score`.
 - **The brand's colours** (`brand-navy`, `brand-lime`, `brand-light`) are the logo's, and the same in every

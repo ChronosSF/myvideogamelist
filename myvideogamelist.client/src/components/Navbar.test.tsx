@@ -388,12 +388,116 @@ describe('Navbar user menu', () => {
         await actor.click(button);
 
         expect(button).toHaveAttribute('aria-expanded', 'true');
-        const menu = screen.getByRole('menu');
-        expect(within(menu).getByText('@alex')).toBeInTheDocument();
+        // Named by the handle over its items, which is not one of them.
+        const menu = screen.getByRole('menu', { name: '@alex' });
         expect(within(menu).getByRole('menuitem', { name: 'My Profile' })).toHaveAttribute('href', '/user');
         // The profile's Settings tab, an address of its own (ADR 0084).
         expect(within(menu).getByRole('menuitem', { name: 'Settings' })).toHaveAttribute('href', '/user/settings');
         expect(within(menu).getByRole('menuitem', { name: 'Sign Out' })).toBeInTheDocument();
+    });
+
+    it('takes focus to its first item as it opens, and the arrows, Home and End go round its items', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+
+        await actor.click(screen.getByRole('button', { name: 'User menu' }));
+        const item = (name: string) => screen.getByRole('menuitem', { name });
+        expect(item('My Profile')).toHaveFocus();
+
+        await actor.keyboard('{ArrowDown}');
+        expect(item('Settings')).toHaveFocus();
+        await actor.keyboard('{End}');
+        expect(item('Sign Out')).toHaveFocus();
+        await actor.keyboard('{ArrowDown}');
+        expect(item('My Profile')).toHaveFocus();
+        await actor.keyboard('{ArrowUp}');
+        expect(item('Sign Out')).toHaveFocus();
+        await actor.keyboard('{Home}');
+        expect(item('My Profile')).toHaveFocus();
+    });
+
+    it('keeps its items out of the tab order, so Tab leaves it, and closes once focus has left', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+        // The page after the bar, where Tab goes next.
+        const after = document.body.appendChild(document.createElement('button'));
+        after.textContent = 'After the bar';
+        const button = screen.getByRole('button', { name: 'User menu' });
+
+        try {
+            await actor.click(button);
+            for (const item of screen.getAllByRole('menuitem')) expect(item).toHaveAttribute('tabindex', '-1');
+
+            await actor.tab();
+
+            expect(after).toHaveFocus();
+            expect(button).toHaveAttribute('aria-expanded', 'false');
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        } finally {
+            after.remove();
+        }
+    });
+
+    it('closes on Shift+Tab from an item, with focus back on its button', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+        const button = screen.getByRole('button', { name: 'User menu' });
+
+        await actor.click(button);
+        await actor.keyboard('{ArrowDown}');
+        await actor.tab({ shift: true });
+
+        expect(button).toHaveFocus();
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('closes when its button is pressed again, though focus was in the menu', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+        const button = screen.getByRole('button', { name: 'User menu' });
+
+        await actor.click(button);
+        expect(screen.getByRole('menuitem', { name: 'My Profile' })).toHaveFocus();
+        await actor.click(button);
+
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('opens from its button on ↓ at its first item and on ↑ at its last', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+        const button = screen.getByRole('button', { name: 'User menu' });
+
+        button.focus();
+        await actor.keyboard('{ArrowDown}');
+        expect(button).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('menuitem', { name: 'My Profile' })).toHaveFocus();
+
+        await actor.keyboard('{Escape}');
+        expect(button).toHaveFocus();
+        await actor.keyboard('{ArrowUp}');
+        expect(screen.getByRole('menuitem', { name: 'Sign Out' })).toHaveFocus();
+    });
+
+    it('closes on Escape from an item and hands focus back to its button', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+        const button = screen.getByRole('button', { name: 'User menu' });
+
+        await actor.click(button);
+        await actor.keyboard('{ArrowDown}{Escape}');
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+        expect(button).toHaveFocus();
     });
 
     it('wears the account\'s picture, asked for as the public profile asks for it', () => {

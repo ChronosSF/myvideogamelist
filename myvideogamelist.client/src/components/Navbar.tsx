@@ -1,10 +1,11 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuthDialog } from '@/hooks/useAuthDialog';
 import { Avatar } from '@/components/Avatar';
 import { Logo } from '@/components/Logo';
 import { NavbarSearch } from '@/components/NavbarSearch';
+import { moveMenuFocus } from '@/lib/menuKeys';
 import { isProfileAddress, profilePath } from '@/lib/profilePath';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import './Navbar.css';
@@ -24,6 +25,29 @@ export function Navbar() {
     const location = useLocation();
     const authDialog = useAuthDialog();
     const [menuOpen, setMenuOpen] = useState(false);
+    const userMenuButton = useRef<HTMLButtonElement>(null);
+    const userMenu = useRef<HTMLDivElement>(null);
+    const handleId = useId();
+
+    // Which item focus goes to as the user menu opens, set only by the reader opening it from its button: a
+    // press takes it to the first item, ↑ to the last, as a menu button's menu is. From there the arrows move
+    // through it, Escape hands focus back to the button, and focus leaving it closes it. The menu reopening on
+    // its own, on a failed sign-out, leaves focus where the reader has put it since.
+    const focusOnOpen = useRef<'first' | 'last' | null>(null);
+    useEffect(() => {
+        if (!menuOpen || focusOnOpen.current === null) return;
+        const items = userMenu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+        const item = focusOnOpen.current === 'first' ? items?.[0] : items?.[items.length - 1];
+        focusOnOpen.current = null;
+        item?.focus();
+    }, [menuOpen]);
+
+    const openUserMenu = (focus: 'first' | 'last') => {
+        setMainMenuOpen(false);
+        setSearchOpen(false);
+        focusOnOpen.current = focus;
+        setMenuOpen(true);
+    };
 
     // The main menu carries the nav links below md, where the row has no room for them.
     const [mainMenuOpen, setMainMenuOpen] = useState(false);
@@ -226,13 +250,32 @@ export function Navbar() {
                             {authLoading ? (
                                 <div className="navbar-auth-placeholder sm:ml-2" />
                             ) : user ? (
-                                <div className="relative shrink-0 sm:ml-2">
+                                <div
+                                    className="relative shrink-0 sm:ml-2"
+                                    onBlur={event => {
+                                        // Closed once focus has gone somewhere outside the button and the menu,
+                                        // after the browser has moved it, never as the key that moves it is
+                                        // pressed: an item taken out of the page first leaves a browser nowhere
+                                        // to move on from. Focus going nowhere, on a press of the page, is the
+                                        // overlay's to close.
+                                        if (menuOpen && event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) {
+                                            setMenuOpen(false);
+                                        }
+                                    }}
+                                >
                                     <button
+                                        ref={userMenuButton}
                                         className="navbar-user-btn"
-                                        onClick={() => {
-                                            setMainMenuOpen(false);
-                                            setSearchOpen(false);
-                                            setMenuOpen(o => !o);
+                                        onClick={() => (menuOpen ? setMenuOpen(false) : openUserMenu('first'))}
+                                        onKeyDown={event => {
+                                            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                                            if (menuOpen) {
+                                                // Already open, so no effect runs: into it from here.
+                                                moveMenuFocus(event, userMenu.current);
+                                                return;
+                                            }
+                                            event.preventDefault();
+                                            openUserMenu(event.key === 'ArrowDown' ? 'first' : 'last');
                                         }}
                                         aria-haspopup="true"
                                         aria-expanded={menuOpen}
@@ -255,16 +298,31 @@ export function Navbar() {
                                     {menuOpen && (
                                         <>
                                             <div className="navbar-dropdown-overlay" onClick={() => setMenuOpen(false)} />
-                                            <div className="navbar-dropdown">
-                                                {/* The menu is the items alone, so that the reason a
-                                                    sign-out failed, below, is not a child a menu may
-                                                    not hold. */}
-                                                <div role="menu">
-                                                    <div className="navbar-dropdown-email">@{user.userName}</div>
+                                            <div
+                                                className="navbar-dropdown"
+                                                onKeyDown={event => {
+                                                    // Shift+Tab's stop before the items, none of which is
+                                                    // in the tab order, is always the button: taken there
+                                                    // here, and closed, as Tab onwards closes it on blur.
+                                                    if (event.key === 'Escape' || (event.key === 'Tab' && event.shiftKey)) {
+                                                        event.preventDefault();
+                                                        setMenuOpen(false);
+                                                        userMenuButton.current?.focus();
+                                                    } else {
+                                                        moveMenuFocus(event, userMenu.current);
+                                                    }
+                                                }}
+                                            >
+                                                <div id={handleId} className="navbar-dropdown-email">@{user.userName}</div>
+                                                {/* The menu is the items alone, so that the handle above,
+                                                    which names it, and the reason a sign-out failed, below,
+                                                    are not children a menu may not hold. */}
+                                                <div role="menu" aria-labelledby={handleId} ref={userMenu}>
                                                     <Link
                                                         to="/user"
                                                         className="navbar-dropdown-item"
                                                         role="menuitem"
+                                                        tabIndex={-1}
                                                         onClick={() => setMenuOpen(false)}
                                                     >
                                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -281,6 +339,7 @@ export function Navbar() {
                                                             to={profilePath(user)}
                                                             className="navbar-dropdown-item"
                                                             role="menuitem"
+                                                            tabIndex={-1}
                                                             onClick={() => setMenuOpen(false)}
                                                         >
                                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -295,6 +354,7 @@ export function Navbar() {
                                                         to="/user/settings"
                                                         className="navbar-dropdown-item"
                                                         role="menuitem"
+                                                        tabIndex={-1}
                                                         onClick={() => setMenuOpen(false)}
                                                     >
                                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -312,6 +372,7 @@ export function Navbar() {
                                                             to="/admin"
                                                             className="navbar-dropdown-item"
                                                             role="menuitem"
+                                                            tabIndex={-1}
                                                             onClick={() => setMenuOpen(false)}
                                                         >
                                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -323,9 +384,11 @@ export function Navbar() {
                                                     {/* aria-disabled rather than disabled while the
                                                         request is out, so the item keeps the focus a
                                                         keyboard gave it; the press guards itself. */}
+                                                    <div role="separator" className="menu-divider" />
                                                     <button
                                                         className="navbar-dropdown-item navbar-dropdown-logout"
                                                         role="menuitem"
+                                                        tabIndex={-1}
                                                         onClick={handleLogout}
                                                         aria-disabled={signingOut}
                                                     >

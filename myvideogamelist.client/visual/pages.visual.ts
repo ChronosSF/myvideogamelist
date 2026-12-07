@@ -123,8 +123,9 @@ test.describe('signed in', () => {
         await expect(page).toHaveScreenshot('lists-filter.png');
     });
 
+    // On the profile's Settings tab since the profile became two tabs (ADR 0084).
     test('username form', async ({ page }) => {
-        await page.goto('/user');
+        await page.goto('/user/settings');
         await settle(page);
         await page.getByRole('button', { name: 'Change' }).click();
         await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
@@ -133,7 +134,7 @@ test.describe('signed in', () => {
 
     test('delete-account dialog', async ({ page }) => {
         // Opened only: it asks for the password before anything is deleted, and nothing is typed.
-        await page.goto('/user');
+        await page.goto('/user/settings');
         await settle(page);
         await page.getByRole('button', { name: 'Delete my account' }).click();
         await expect(page.getByRole('dialog')).toBeVisible();

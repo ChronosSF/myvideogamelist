@@ -267,8 +267,9 @@
     opacity: 0.5;
 }
 
+/* Not an option of a select's list, which is marked as every dropdown's row is (`menu-highlight`). */
 .game-yours-playthrough-actions button:focus-visible,
-.game-yours-playthrough-form :focus-visible {
+.game-yours-playthrough-form :focus-visible:not(option) {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
 }
@@ -360,7 +361,7 @@
 }
 
 .game-yours-check input:focus-visible,
-.game-yours-review-form :focus-visible {
+.game-yours-review-form :focus-visible:not(option) {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
 }

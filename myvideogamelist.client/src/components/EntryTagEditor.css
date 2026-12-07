@@ -1,3 +1,5 @@
+@reference "../index.css";
+
 .entry-tags {
     display: flex;
     flex-direction: column;
@@ -93,39 +95,30 @@
     opacity: 0.55;
 }
 
-/* Floats over what follows rather than pushing it down, as a menu does. */
+/* Floats over what follows rather than pushing it down: the site's dropdown (`menu-panel`, `menu-item` in
+   index.css), as wide as the field. */
 .entry-tags-options {
+    @apply menu-panel;
     position: absolute;
     top: calc(100% + 0.25rem);
     left: 0;
     right: 0;
     z-index: 20;
+    max-width: none;
     max-height: 16rem;
-    overflow-y: auto;
     margin: 0;
-    padding: 0.25rem;
     list-style: none;
-    background: var(--color-page);
-    border: 1px solid var(--color-line-strong);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
 }
 
 .entry-tags-option {
-    display: flex;
-    align-items: baseline;
+    @apply menu-item;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0.35rem 0.45rem;
-    font-size: 0.78rem;
-    color: var(--color-fg-soft);
-    border-radius: var(--radius-md);
-    cursor: pointer;
 }
 
+/* The option Enter takes: the keyboard's mark, which the pointer moves too, so the two never disagree. */
 .entry-tags-option.active {
-    color: var(--color-fg-strong);
-    background: var(--color-raised);
+    @apply menu-highlight;
 }
 
 .entry-tags-option-name {
@@ -135,7 +128,7 @@
 }
 
 .entry-tags-option-count {
+    @apply type-meta;
     flex-shrink: 0;
-    font-size: 0.68rem;
     color: var(--color-fg-muted);
 }

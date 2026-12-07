@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { type TagDto, gamesCarrying } from '@/types/tag';
 import { formatCount } from '@/lib/format';
+import { opensFromEnd } from '@/lib/menuPlacement';
 import './ListTagFilter.css';
 
 interface ListTagFilterProps {
@@ -48,14 +49,7 @@ export function ListTagFilter({ tags, selected, onChange, countFor, shown, total
      * the button's right edge instead. Measured at the press, in the browser, where the button has a place.
      */
     const toggleOpen = () => {
-        if (!open && buttonRef.current !== null) {
-            const rect = buttonRef.current.getBoundingClientRect();
-            const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-            const width = Math.min(20 * rem, window.innerWidth - 2 * rem);
-            const roomRight = window.innerWidth - rem - rect.left;
-            const roomLeft = rect.right - rem;
-            setAlignEnd(width > roomRight && roomLeft > roomRight);
-        }
+        if (!open && buttonRef.current !== null) setAlignEnd(opensFromEnd(buttonRef.current));
         setOpen(current => !current);
     };
 

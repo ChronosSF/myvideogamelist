@@ -545,7 +545,7 @@ export function ImportReviewPage() {
                                                     Your file said “{row.sourceStatus}”, which we do not know. Put it in:
                                                 </span>
                                                 <select
-                                                    className="bg-page border border-line-strong rounded px-2 py-1 text-fg"
+                                                    className="select-menu bg-page border border-line-strong rounded px-2 py-1 text-fg"
                                                     defaultValue=""
                                                     onChange={event => {
                                                         if (!event.target.value) return;
@@ -561,7 +561,7 @@ export function ImportReviewPage() {
                                                         }]);
                                                     }}
                                                 >
-                                                    <option value="" disabled>Choose a list</option>
+                                                    <option value="" disabled hidden>Choose a list</option>
                                                     {LIST_IDS.map(id => (
                                                         <option key={id} value={id}>{label(id)}</option>
                                                     ))}
@@ -684,7 +684,7 @@ function PlayedChoice({ id, count, status, disabled, label, onChoose }: {
                 </label>
                 <select
                     id={id}
-                    className="bg-page border border-line-strong rounded px-2 py-1.5 text-fg disabled:opacity-50"
+                    className="select-menu bg-page border border-line-strong rounded px-2 py-1.5 text-fg disabled:opacity-50"
                     value={status ?? ''}
                     disabled={disabled}
                     onChange={event => onChoose(event.target.value || null)}

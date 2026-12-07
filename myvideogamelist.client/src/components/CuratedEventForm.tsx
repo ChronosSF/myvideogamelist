@@ -132,6 +132,7 @@ export function CuratedEventForm({ event, onSubmit, onCancel }: CuratedEventForm
                 <div className="admin-field">
                     <label htmlFor={`${id}-kind`}>Kind</label>
                     <select
+                        className="select-menu"
                         {...fieldProps('kind')}
                         value={draft.kind}
                         onChange={e => change('kind', e.target.value as CuratedEventKind)}
@@ -146,6 +147,7 @@ export function CuratedEventForm({ event, onSubmit, onCancel }: CuratedEventForm
                 <div className="admin-field">
                     <label htmlFor={`${id}-store`}>Store</label>
                     <select
+                        className="select-menu"
                         {...fieldProps('store')}
                         value={draft.store}
                         onChange={e => change('store', e.target.value as CuratedEventStore | '')}
