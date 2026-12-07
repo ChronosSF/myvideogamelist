@@ -440,6 +440,35 @@ describe('Navbar user menu', () => {
         }
     });
 
+    it('closes on Shift+Tab from an item, with focus back on its button', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+        const button = screen.getByRole('button', { name: 'User menu' });
+
+        await actor.click(button);
+        await actor.keyboard('{ArrowDown}');
+        await actor.tab({ shift: true });
+
+        expect(button).toHaveFocus();
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('closes when its button is pressed again, though focus was in the menu', async () => {
+        authAnswered(ALEX);
+        const actor = userEvent.setup();
+        renderNavbar();
+        const button = screen.getByRole('button', { name: 'User menu' });
+
+        await actor.click(button);
+        expect(screen.getByRole('menuitem', { name: 'My Profile' })).toHaveFocus();
+        await actor.click(button);
+
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
     it('opens from its button on ↓ at its first item and on ↑ at its last', async () => {
         authAnswered(ALEX);
         const actor = userEvent.setup();

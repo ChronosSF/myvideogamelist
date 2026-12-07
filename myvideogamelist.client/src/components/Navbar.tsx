@@ -301,7 +301,10 @@ export function Navbar() {
                                             <div
                                                 className="navbar-dropdown"
                                                 onKeyDown={event => {
-                                                    if (event.key === 'Escape') {
+                                                    // Shift+Tab's stop before the items, none of which is
+                                                    // in the tab order, is always the button: taken there
+                                                    // here, and closed, as Tab onwards closes it on blur.
+                                                    if (event.key === 'Escape' || (event.key === 'Tab' && event.shiftKey)) {
                                                         event.preventDefault();
                                                         setMenuOpen(false);
                                                         userMenuButton.current?.focus();
