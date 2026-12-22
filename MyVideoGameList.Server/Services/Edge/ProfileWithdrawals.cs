@@ -124,14 +124,17 @@ public sealed class ProfileWithdrawals(
     internal const string ListSitemaps = "/sitemaps/lists-*";
 
     /// <summary>Every published list at once, for the sweep a task starts with, beside <see cref="EveryProfile"/>.</summary>
-    internal const string EveryList = "/list/*";
+    internal const string EveryList = $"{ListPrefix}*";
+
+    /// <summary>What every published list's path starts with, and no other path does.</summary>
+    internal const string ListPrefix = "/list/";
 
     /// <summary>
     /// Everything the edge can hold for one published list, under every name it has had: <c>/list/{id}/{name}</c>,
     /// its <c>.data</c> URL and any query string. Only the id is looked up, and every id is
     /// <see cref="PublicIdPolicy.Length"/> characters, so no list's path is the start of another's (ADR 0117).
     /// </summary>
-    internal static string List(string listId) => $"/list/{listId}*";
+    internal static string List(string listId) => $"{ListPrefix}{listId}*";
 
     /// <summary>
     /// Every profile at once, for the one invalidation that is nobody's: the one a task sends as it

@@ -610,8 +610,9 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   making a profile public and changing a public name's letter case, ten and three a day, because each
   lets a withdrawal that goes to the edge at once be repeated; the rest of an account's withdrawals are
   paced by `WithdrawalHold` instead, a minute apart and twenty before one every fifteen minutes, so one
-  account cannot spend the day's invalidations. A moderator's withdrawal goes at once. See
-  `docs/decisions/0081-*`.
+  account cannot spend the day's invalidations. It also turns more than one custom list's path in a send into
+  `/list/*`, since a list made again has a new address: a new kind of path an account can mint owes the same
+  (ADR 0117 §4). A moderator's withdrawal goes at once. See `docs/decisions/0081-*`.
 
 - **A list move asks about a playthrough and never writes one.** `PUT /api/lists/{gameId}` answers whether it
   moved and the game's unfinished run (`UnfinishedPlaythroughs`), and once it has saved, the toast asks to start

@@ -115,6 +115,48 @@ public class WithdrawalHoldTests
     }
 
     [Fact]
+    public void Invalidate_OneList_KeepsItsOwnPath()
+    {
+        var edge = new RecordingEdgeInvalidator();
+        using var hold = Hold(edge, new SteppedClock(Midday));
+
+        hold.Invalidate(Withdrawal("alice-id", "list edited", "/list/one*", "/u/alice*"));
+
+        Assert.Equal(["/list/one*", "/u/alice*"], Assert.Single(edge.Sent).Paths);
+    }
+
+    [Fact]
+    public void Invalidate_AnEventNamingSeveralLists_SendsTheOnePathThatCoversThem()
+    {
+        var edge = new RecordingEdgeInvalidator();
+        using var hold = Hold(edge, new SteppedClock(Midday));
+
+        var madePrivate = Withdrawal("alice-id", "profile made private", "/u/alice*", "/list/one*", "/list/two*", "/sitemaps/lists-*");
+        hold.Invalidate(madePrivate with { AtOnce = true });
+
+        Assert.Equal(["/u/alice*", "/sitemaps/lists-*", "/list/*"], Assert.Single(edge.Sent).Paths);
+    }
+
+    [Fact]
+    public void Invalidate_ALoopDeletingNewListsAllDay_SendsTwoPathsATime()
+    {
+        // Each list made again has a new address, so without the bound every one of these is another path
+        // against the day's ceiling, which is everybody's (ADR 0117 §4).
+        var edge = new RecordingEdgeInvalidator();
+        var clock = new SteppedClock(Midday);
+        using var hold = Hold(edge, clock);
+
+        for (var i = 0; i < 24 * 60 * 6; i++)
+        {
+            hold.Invalidate(Withdrawal("alice-id", "list deleted", $"/list/{i}*", "/u/alice*"));
+            clock.Advance(TimeSpan.FromSeconds(10));
+        }
+
+        Assert.All(edge.Sent, sent => Assert.True(sent.Paths.Count <= 2));
+        Assert.True(edge.Sent.Sum(sent => sent.Paths.Count) <= 232);
+    }
+
+    [Fact]
     public void Invalidate_AMinuteAfterTheLastSend_GoesAtOnce()
     {
         var edge = new RecordingEdgeInvalidator();

@@ -83,13 +83,32 @@ its commit and none able to fail the write (spec §11):
   beside the profile's own: the profile made private or renamed, the account deleted, and its display name or
   picture changed or cleared, which the list's page shows beside the handle; a bio, which it does not show, sends
   the profile's path alone. The deletion reads them
-  before the delete takes them. With a cap of three that is at most three more paths an event.
+  before the delete takes them.
 - **A task's start** sends `/list/*` beside `/u/*`, and the lists sitemap files beside the profile files: an
   owner's at-once event that sends them can be waiting in the queue of a task that died, which is why the
   profile files are there. Four paths a start, where 0081 §2 had two.
 - **The lists sitemap** (`/sitemaps/lists-N.xml`, a published list that holds a game, its lines the list's
   id and name) is kept for a profile's window and goes with the owner's three at-once events. A list withdrawn
   on its own may be named there for as long as the file is kept, which costs a crawler one 404.
+
+**One send names one list, or all of them.** 0081 §5's sum held because everything an account withdraws is its
+profile's one path. A list has a path of its own, and one deleted and made again has another, so a loop could put
+any number of paths in the one invalidation its account has waiting, and spend the day's ceiling of 500 for
+everybody. So `WithdrawalHold` turns more than one list's path in a send into `/list/*`. One account's day is then
+at most:
+
+| | Paths |
+|---|---|
+| Paced: 116 sends, the profile and a list path each | 232 |
+| The profile made private, ten times, with both sitemaps' paths | 40 |
+| Changes of case, three | 12 |
+| A full rename, at most monthly, and the account deleted, once | 8 |
+
+292 in all, under three fifths of the ceiling, where 0081 had about 150: two accounts looping all day would spend
+it, where it took four. The cost of `/list/*` is every published list's page rendered again, and the edge keeps
+those for five minutes anyway. Rejected: limiting how often an account publishes a list. A deletion sends its path
+whether or not the list was ever public (0058 §1), so making and deleting private lists would have passed under it,
+as would editing three published ones in turn.
 
 ### 5. A profile with a list is listed
 

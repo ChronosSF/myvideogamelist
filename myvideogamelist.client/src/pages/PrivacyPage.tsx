@@ -6,7 +6,7 @@ import { pageMeta, siteConfig } from '@/lib/seo';
 import type { Route } from './+types/PrivacyPage';
 
 /** When the policy last changed. Change it with the words: it is how a reader tells that they moved. */
-const UPDATED = '1 December 2026';
+const UPDATED = '22 December 2026';
 
 const H2 = 'type-title text-xl text-fg-strong mt-10 mb-3';
 const P = 'text-fg-soft leading-relaxed mb-3';
@@ -49,7 +49,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
  * the sign-up check (ADR 0092), signing in with Google or Discord and their two short-lived cookies (ADR 0113,
  * 0114), reports
  * and what an admin may withdraw (ADR 0076), the community floors
- * (ADR 0094), a profile private by default (ADR 0025), and the log groups' and backups' retention in
+ * (ADR 0094), a profile private by default (ADR 0025), a list public only by two choices (ADR 0117), and the log groups' and backups' retention in
  * `infra/`.
  *
  * *If you joined during the trial* is the trial's promise, and goes once its accounts have moved.
@@ -69,7 +69,7 @@ export default function PrivacyPage() {
                     <ul className={LIST}>
                         <li>We keep only what the site needs: your account, your lists, and a little to keep it safe.</li>
                         <li>We don&rsquo;t sell your data, show ads or use analytics.</li>
-                        <li>Your profile and your reviews are private until you make them public.</li>
+                        <li>Your profile, your reviews and the lists you make are private until you make them public.</li>
                         <li>You can download everything you have entered, or delete your account, at any time.</li>
                         <li>Our cookies only keep you signed in.</li>
                         <li>Questions about your data go to {CONTACT}.</li>
@@ -118,8 +118,9 @@ export default function PrivacyPage() {
                         take Discord off in your settings, or delete your account.
                     </p>
                     <p className={P}>
-                        <strong className={LEAD}>Your lists.</strong> Everything you track: your games and lists,
-                        scores, notes, playthroughs, reviews, tags, wishlist and favourites, and your settings.
+                        <strong className={LEAD}>Your lists.</strong> Everything you track: your games and where
+                        they stand, scores, notes, playthroughs, reviews, tags, wishlist and favourites, the lists
+                        you make and what you write on them, and your settings.
                     </p>
                     <p className={P}>
                         <strong className={LEAD}>Imports.</strong> When you import a file, we read it and don&rsquo;t
@@ -128,8 +129,8 @@ export default function PrivacyPage() {
                         leave unfinished is deleted after fourteen days without changes.
                     </p>
                     <p className={P}>
-                        <strong className={LEAD}>Reports.</strong> If you report a review or a profile, we keep your
-                        reason and note until an admin deals with it, then delete it. Admins never see who sent a
+                        <strong className={LEAD}>Reports.</strong> If you report a review, a profile or a list, we
+                        keep your reason and note until an admin deals with it, then delete it. Admins never see who sent a
                         report.
                     </p>
 
@@ -144,16 +145,24 @@ export default function PrivacyPage() {
                     <h2 className={H2}>Who can see what</h2>
                     <ul className={LIST}>
                         <li>
-                            <strong className={LEAD}>Nobody, until you choose.</strong> Your profile and your reviews
-                            are private until you make them public. Your email address, notes, tags and which copies
-                            you own are never shown to anyone.
+                            <strong className={LEAD}>Nobody, until you choose.</strong> Your profile, your reviews
+                            and the lists you make are private until you make them public. Your email address, the
+                            notes you keep on your games, your tags and which copies you own are never shown to
+                            anyone.
                         </li>
                         <li>
                             <strong className={LEAD}>A public profile</strong> shows your username, display name,
-                            picture and bio, figures about your library, your favourites, your public reviews, and how
-                            many games are on your wishlist, but not your lists themselves. Search engines may list
-                            it. Make it private again, or delete your account, and it is gone from the site at once;
+                            picture and bio, figures about your library, your favourites, your public reviews, the
+                            lists you made public, and how many games are on your wishlist, but not which games are
+                            in your Playing, Finished and other status lists. Search engines may list it. Make it private again, or delete your account, and it is gone from the site at once;
                             search engines catch up when they next visit.
+                        </li>
+                        <li>
+                            <strong className={LEAD}>A list you make public</strong>, while your profile is public
+                            too, has a page of its own that anyone can open: its name and description, its games, the
+                            note you wrote beside each, and your username, display name and picture. Search engines
+                            may list it as well. Make the list or your profile private, or delete the list, and the
+                            page is gone from the site.
                         </li>
                         <li>
                             <strong className={LEAD}>Each game&rsquo;s member score and completion times</strong>{' '}
@@ -161,9 +170,9 @@ export default function PrivacyPage() {
                             are behind them.
                         </li>
                         <li>
-                            <strong className={LEAD}>Admins</strong> can hide a public review from other readers, or
-                            remove a display name, picture or bio, when it is reported and breaks the terms. You still
-                            see a hidden review, and can edit or delete it.
+                            <strong className={LEAD}>Admins</strong> can hide a public review or list from other
+                            readers, or remove a display name, picture or bio, when it is reported and breaks the
+                            terms. You still see a hidden review or list, and can edit or delete it.
                         </li>
                     </ul>
 
