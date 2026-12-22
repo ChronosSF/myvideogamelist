@@ -61,6 +61,14 @@ describe('PrivacyPage', () => {
             .toHaveAttribute('href', DISCORD_INVITE_URL);
     });
 
+    it('says a public list shows its notes, and that notes on games stay private (ADR 0117)', () => {
+        renderPage();
+
+        expect(screen.getByText('A list you make public').closest('li')).toHaveTextContent(/the note you wrote beside each/);
+        expect(screen.getByText('Nobody, until you choose.').closest('li'))
+            .toHaveTextContent(/notes you keep on your games, your tags and which copies you own are never shown/);
+    });
+
     it('says how to delete an account, at an address of its own that a provider can be given', () => {
         // `#deleting-your-account`, which a provider's app settings can link to (ADR 0113).
         renderPage();

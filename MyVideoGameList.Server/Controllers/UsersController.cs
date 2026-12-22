@@ -84,4 +84,19 @@ public class UsersController(IPublicProfileService profiles) : ControllerBase
         var favourites = await profiles.GetFavouritesAsync(publicId, cancellationToken);
         return favourites is null ? NotFound() : Ok(favourites);
     }
+
+    /// <summary>
+    /// The custom lists that user has published, newest first, each with its first covers (ADR 0117).
+    /// </summary>
+    /// <remarks>
+    /// Not paged: an account holds three lists, or an admin's few more. The count on the profile document
+    /// decides whether the section appears, and this is the half that needs the game cache.
+    /// </remarks>
+    [HttpGet("{publicId}/lists")]
+    public async Task<ActionResult<PublicCustomListsDto>> GetLists(
+        string publicId, CancellationToken cancellationToken)
+    {
+        var lists = await profiles.GetListsAsync(publicId, cancellationToken);
+        return lists is null ? NotFound() : Ok(lists);
+    }
 }

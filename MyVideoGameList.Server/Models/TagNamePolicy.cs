@@ -1,7 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Globalization;
-using System.Text;
-using System.Text.RegularExpressions;
 
 namespace MyVideoGameList.Server.Models;
 
@@ -22,7 +19,7 @@ namespace MyVideoGameList.Server.Models;
 /// worth what it would cost every create.
 /// </para>
 /// </remarks>
-public static partial class TagNamePolicy
+public static class TagNamePolicy
 {
     /// <summary>
     /// Room for "Couch co-op with the kids" and "Finish before the sequel", short enough for a chip
@@ -55,18 +52,11 @@ public static partial class TagNamePolicy
     /// whitespace inside it one space. Null for a name that is nothing but whitespace.
     /// </summary>
     /// <remarks>
+    /// <see cref="OneLineText.Normalise"/>, which a custom list's name and its notes share (ADR 0117).
     /// NFC because "café" typed with a combining accent and "café" pasted from somewhere else are two
-    /// strings and one word, and two tags that look identical are worse than either. A string that is not
-    /// well-formed UTF-16 — a lone surrogate, which JSON can carry — cannot be composed and is passed
-    /// through as it is; <see cref="Problem"/> refuses it.
+    /// strings and one word, and two tags that look identical are worse than either.
     /// </remarks>
-    public static string? Normalise(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return null;
-
-        var composed = IsWellFormed(name) ? name.Normalize(NormalizationForm.FormC) : name;
-        return Whitespace().Replace(composed.Trim(), " ");
-    }
+    public static string? Normalise(string? name) => OneLineText.Normalise(name);
 
     /// <summary>
     /// Why a normalised name cannot be used, or null when it can. Uniqueness is not checked here: it is a
@@ -77,64 +67,23 @@ public static partial class TagNamePolicy
         if (normalised.Length > MaxLength)
             return $"A tag can be at most {MaxLength} characters.";
 
-        // Whitespace is already folded into spaces, so anything left in the control range is a
-        // character with no business in a label — a NUL, a bell — rather than a stray line break.
-        if (normalised.Any(char.IsControl) || !IsWellFormed(normalised))
+        if (OneLineText.HasControl(normalised))
             return "A tag cannot contain control characters.";
 
-        // An invisible formatting character — a zero-width space, a byte-order mark, a direction override —
-        // would make a second "co-op" that looks exactly like the first, a chip with nothing on it, or the
-        // text after it read backwards. The joiners stay, because emoji are built with them, and so do the
-        // tag characters a subdivision's flag is spelt with.
-        if (normalised.EnumerateRunes().Any(rune =>
-                Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format && !IsAllowedFormat(rune.Value)))
+        if (OneLineText.HasInvisibleFormat(normalised))
             return "A tag cannot contain invisible formatting characters.";
 
-        // Joiners and spaces alone are still nothing to see.
-        if (!normalised.EnumerateRunes().Any(rune =>
-                !Rune.IsWhiteSpace(rune) && Rune.GetUnicodeCategory(rune) != UnicodeCategory.Format))
+        if (OneLineText.HasNothingVisible(normalised))
             return "A tag needs a name.";
 
         return null;
     }
 
     /// <summary>
-    /// The formatting characters a name may carry: the zero-width non-joiner and joiner, which emoji
-    /// sequences and some scripts need, and the tag characters that spell a flag such as England's.
-    /// </summary>
-    private static bool IsAllowedFormat(int codePoint) =>
-        codePoint is 0x200C or 0x200D or (>= 0xE0020 and <= 0xE007F);
-
-    /// <summary>
     /// The comparison key: the normalised name in upper case, as <see cref="ShowcaseName.Normalise"/> and
     /// Identity's lookup normaliser fold theirs. The one fold, so the check and the index cannot disagree.
     /// </summary>
     public static string Key(string normalised) => normalised.ToUpperInvariant();
-
-    /// <summary>
-    /// Every surrogate in its pair. <see cref="string.Normalize()"/> throws on one that is not, and a
-    /// half of a character is nothing anybody typed.
-    /// </summary>
-    private static bool IsWellFormed(string text)
-    {
-        for (var i = 0; i < text.Length; i++)
-        {
-            if (char.IsHighSurrogate(text[i]))
-            {
-                if (i + 1 >= text.Length || !char.IsLowSurrogate(text[i + 1])) return false;
-                i++;
-            }
-            else if (char.IsLowSurrogate(text[i]))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Whitespace();
 }
 
 /// <summary>

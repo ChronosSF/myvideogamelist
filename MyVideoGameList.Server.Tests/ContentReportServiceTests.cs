@@ -230,4 +230,75 @@ public class ContentReportServiceTests
         Assert.False(await NewService(db).ReportAsync("id-reader", input));
         Assert.Empty(db.ContentReports);
     }
+
+    // ---------------------------------------------------------------- a custom list (ADR 0117)
+
+    private const string ListId = "q9bdkhz2mx7c";
+
+    private static int AddList(
+        ApplicationDbContext db, string userId, string visibility = CustomListVisibility.Public, DateTimeOffset? hiddenAt = null)
+    {
+        var list = new CustomList
+        {
+            UserId = userId, PublicId = ListId, Name = "Co-op", Visibility = visibility,
+            CreatedAt = Midday, UpdatedAt = Midday, PublishedAt = Midday, HiddenAt = hiddenAt,
+        };
+        db.CustomLists.Add(list);
+        db.SaveChanges();
+        return list.Id;
+    }
+
+    private static ReportInputDto ListReport(string userName, string listId = ListId) =>
+        new(PublicIdOf(userName), null, ReportReason.Abuse, null, listId);
+
+    [Fact]
+    public async Task ReportAsync_APublishedList_IsRecordedAgainstThatListAlone_AndOnceAReader()
+    {
+        using var db = NewDb();
+        AddAccount(db, Reader);
+        var listId = AddList(db, AddAccount(db, "alex"));
+
+        Assert.True(await NewService(db).ReportAsync("id-reader", ListReport("alex")));
+        Assert.True(await NewService(db).ReportAsync("id-reader", ListReport("alex")));
+
+        var report = Assert.Single(db.ContentReports);
+        Assert.Equal((listId, (int?)null, (string?)null), (report.CustomListId!.Value, report.ReviewId, report.ProfileUserId));
+    }
+
+    [Theory]
+    [InlineData(CustomListVisibility.Private, ProfileVisibility.Public, false)]
+    [InlineData(CustomListVisibility.Public, ProfileVisibility.Private, false)]
+    [InlineData(CustomListVisibility.Public, ProfileVisibility.Public, true)]
+    public async Task ReportAsync_AListNobodyElseCanSee_IsNotFound(string list, string profile, bool hidden)
+    {
+        // Each of the three gates alone keeps a list from being reported, as from being read.
+        using var db = NewDb();
+        AddAccount(db, Reader);
+        AddList(db, AddAccount(db, "alex", profile), list, hidden ? Midday : null);
+
+        Assert.False(await NewService(db).ReportAsync("id-reader", ListReport("alex")));
+        Assert.Empty(db.ContentReports);
+    }
+
+    [Fact]
+    public async Task ReportAsync_AListUnderAnotherProfilesId_IsNotFound()
+    {
+        using var db = NewDb();
+        AddAccount(db, Reader);
+        AddAccount(db, "sam");
+        AddList(db, AddAccount(db, "alex"));
+
+        Assert.False(await NewService(db).ReportAsync("id-reader", ListReport("sam")));
+        Assert.False(await NewService(db).ReportAsync("id-reader", ListReport("alex", "not-an-id")));
+    }
+
+    [Fact]
+    public void ReportInputDto_AGameAndAList_IsRefused()
+    {
+        var dto = new ReportInputDto(PublicIdOf("alex"), GameId, ReportReason.Spam, null, ListId);
+
+        var errors = dto.Validate(new System.ComponentModel.DataAnnotations.ValidationContext(dto)).ToList();
+
+        Assert.Contains(nameof(ReportInputDto.ListId), Assert.Single(errors).MemberNames);
+    }
 }

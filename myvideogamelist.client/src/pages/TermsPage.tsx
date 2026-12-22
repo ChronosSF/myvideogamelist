@@ -6,7 +6,7 @@ import { pageMeta, siteConfig } from '@/lib/seo';
 import type { Route } from './+types/TermsPage';
 
 /** When the terms last changed. Change it with them: it is how a reader tells that they moved. */
-const UPDATED = '13 October 2026';
+const UPDATED = '22 December 2026';
 
 const H2 = 'type-title text-xl text-fg-strong mt-10 mb-3';
 const P = 'text-fg-soft leading-relaxed mb-3';
@@ -35,7 +35,8 @@ export function meta({ loaderData }: Route.MetaArgs) {
  *
  * What they say about who sees what has to stay true to the site: a profile is private until its owner
  * publishes it (ADR 0025), an aggregate counts every member and names none (ADR 0028), notes are seen
- * by nobody else, and the export is free (ADR 0024). Change the date above with the words.
+ * by nobody else but for those written on a list that is published (ADR 0117), and the export is free
+ * (ADR 0024). Change the date above with the words.
  */
 export default function TermsPage() {
     return (
@@ -85,7 +86,10 @@ export default function TermsPage() {
                             your scores and playthrough times, without your name, in the figures each game shows,
                             such as its member score and its completion times;
                         </li>
-                        <li>your notes to nobody but you.</li>
+                        <li>the lists you make, with what you write on them, only once both the list and your profile
+                            are public;
+                        </li>
+                        <li>your notes on your games to nobody but you.</li>
                     </ul>
                     <p className={P}>
                         Don&rsquo;t post anything illegal, hateful or harassing, anything you have no right to post,
@@ -94,8 +98,8 @@ export default function TermsPage() {
                     <p className={P}>
                         If you see something that breaks them, press <strong className="text-fg">Report</strong>{' '}
                         beside it. An admin reads every report and nobody else does, the person reported included.
-                        An admin can hide a review from everybody but its author, and clear a display name, picture
-                        or bio; a hidden review is still its author&rsquo;s to edit, delete or download.
+                        An admin can hide a review or a list from everybody but its author, and clear a display name,
+                        picture or bio; what is hidden is still its author&rsquo;s to edit, delete or download.
                     </p>
 
                     <h2 className={H2}>Your data, and keeping a copy</h2>

@@ -32,7 +32,8 @@ async function refusal(response: Response): Promise<string> {
 }
 
 /**
- * A reader's report of a published review or a public profile, sent to the admins (ADR 0076).
+ * A reader's report of a published review, a public profile or a published list, sent to the admins (ADR 0076,
+ * 0117).
  *
  * A reason from the terms' own list, and a note for what a reason cannot say. Nobody else is told, the
  * person reported included, and the reader does not hear back: an admin either takes it off the site or
@@ -98,6 +99,8 @@ export function ReportDialog({ target, subject, onClose }: ReportDialogProps) {
                 body: JSON.stringify({
                     publicId: target.publicId,
                     gameId: target.gameId ?? null,
+                    // Only for a list, so that a review's or a profile's report reads as it always has.
+                    ...(target.listId === undefined ? {} : { listId: target.listId }),
                     reason,
                     note: note.trim() === '' ? null : note,
                 }),
@@ -148,8 +151,8 @@ export function ReportDialog({ target, subject, onClose }: ReportDialogProps) {
                     <form onSubmit={handleSubmit} noValidate>
                         <h2 id={titleId} className="dialog-title">{`Report ${subject}`}</h2>
                         <p id={descriptionId} className="dialog-text">
-                            An admin reads every report, and nobody else sees it. They can take a review off the site,
-                            or clear a name, picture or bio.
+                            An admin reads every report, and nobody else sees it. They can take a review or a list off
+                            the site, or clear a name, picture or bio.
                         </p>
 
                         <fieldset

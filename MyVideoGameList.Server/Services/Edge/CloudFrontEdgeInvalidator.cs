@@ -270,10 +270,14 @@ internal sealed class CloudFrontEdgeInvalidator : BackgroundService, IEdgeInvali
         }
     }
 
-    /// <summary>The invalidation a task starts with: everything a task that died could have held.</summary>
+    /// <summary>
+    /// The invalidation a task starts with: everything a task that died could have held. Since ADR 0117 every
+    /// published list as well, at its own address, and the lists sitemap files beside the profile files, for
+    /// the owner's at-once events that send them: four paths a start.
+    /// </summary>
     internal static readonly EdgeInvalidation OnStart = new(
         "task started: whatever a task that stopped without its drain still held",
-        [ProfileWithdrawals.EveryProfile, ProfileWithdrawals.ProfileSitemaps]);
+        [ProfileWithdrawals.EveryProfile, ProfileWithdrawals.EveryList, ProfileWithdrawals.ProfileSitemaps, ProfileWithdrawals.ListSitemaps]);
 
     /// <summary>
     /// Queues <see cref="OnStart"/> ahead of anything else, then starts the loop.

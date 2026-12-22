@@ -8,12 +8,14 @@ import { formatDate, formatHours, formatRate } from '@/lib/stats';
 import { isUpstreamFailure } from '@/lib/trace';
 import { loaderFetch, upstreamFailure } from '@/lib/trace.server';
 import { MAX_SCORE } from '@/lib/score';
+import type { PublicLists } from '@/types/customList';
 import type { PublicFavourites, PublicProfile, PublicReviews } from '@/types/profile';
 import { ActivityChart } from '@/components/ActivityChart';
 import { Avatar } from '@/components/Avatar';
 import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { ProfileFavourites } from '@/components/ProfileFavourites';
+import { ProfileLists } from '@/components/ProfileLists';
 import { ScoreHistogram } from '@/components/ScoreHistogram';
 import { StatTile } from '@/components/StatTile';
 import { StatusBreakdown } from '@/components/StatusBreakdown';
@@ -44,6 +46,8 @@ interface ProfilePageData {
     reviews: PublicReviews | null;
     /** Null when the favourites request failed. Not the same as having none. */
     favourites: PublicFavourites | null;
+    /** Null when the published lists' request failed. Not the same as having none (ADR 0117). */
+    lists: PublicLists | null;
     /** Which page of reviews this is. Everything above the reviews is the same on every one. */
     page: number;
     /** For `meta`, which also runs in the browser and cannot read the environment there. */
@@ -133,11 +137,11 @@ export function meta({ loaderData, error }: Route.MetaArgs) {
 }
 
 /**
- * Three requests, and only one of them may fail the page.
+ * Four requests, and only one of them may fail the page.
  *
  * The profile itself touches no third party, so it either answers or the profile is not there. The
- * reviews and the favourites need game titles and covers from IGDB, so they can fail while
- * everything else is fine — and they are still fetched here rather than after hydration, because the
+ * reviews, the favourites and the published lists (ADR 0117) need game titles and covers, so they can fail
+ * while everything else is fine — and they are still fetched here rather than after hydration, because the
  * reviews are the text a crawler came for (ROADMAP D8/D9), and text loaded by an effect is text that
  * was not indexed. The same reasoning is why the pages of them are URLs rather than a "load more"
  * button. The favourites ride along for the same reason and because a row of covers arriving after
@@ -169,8 +173,8 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
     const page = pageFrom(new URL(request.url).searchParams.get('page'));
     if (page === null) throw notFound(NO_SUCH_PAGE);
 
-    // The two that need IGDB are asked beside the profile rather than after it, so a page waits for the
-    // slowest of three rather than for two in a row, and are called off when the page turns out to be a
+    // The three that need IGDB are asked beside the profile rather than after it, so a page waits for the
+    // slowest of four rather than for two in a row, and are called off when the page turns out to be a
     // 404, a failure or a redirect, so that neither keeps the API working for nobody. `allSettled` rather
     // than `all`: a rejection from either must not take the profile down with it, and the rejections an
     // abort causes land there too rather than unhandled. `loaderFetch` logs none of those.
@@ -178,6 +182,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
     const extras = Promise.allSettled([
         loaderFetch(context, `/api/users/${publicId}/reviews?page=${page}`, { signal: unneeded.signal }),
         loaderFetch(context, `/api/users/${publicId}/favourites`, { signal: unneeded.signal }),
+        loaderFetch(context, `/api/users/${publicId}/lists`, { signal: unneeded.signal }),
     ]);
     const [profileResult] = await Promise.allSettled([loaderFetch(context, `/api/users/${publicId}`)]);
     const callOff = (answer: Response) => {
@@ -204,7 +209,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
     // nothing has to take it back from anywhere.
     if (params.userName !== profile.userName) throw callOff(redirectResponse(profilePath(profile, page), PRIVATE_NO_STORE));
 
-    const [reviewsResult, favouritesResult] = await extras;
+    const [reviewsResult, favouritesResult, listsResult] = await extras;
 
     // Anything short of a 200 here costs the review list and nothing else.
     const reviews = reviewsResult.status === 'fulfilled' && reviewsResult.value.ok
@@ -226,16 +231,23 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
     // that resolved none of them reads the same on the page and counts the same here: the service
     // leaves out a row IGDB cannot resolve, and such gaps have been transient before.
     const noFavouritesResolved = profile.favourites > 0 && (favourites?.games.length ?? 0) === 0;
-    const degraded = reviews === null || noFavouritesResolved;
+
+    // The published lists, as the favourites: a failure degrades the render only for somebody who has some.
+    const lists = listsResult.status === 'fulfilled' && listsResult.value.ok
+        ? await listsResult.value.json() as PublicLists
+        : null;
+    const listsFailed = (profile.lists ?? 0) > 0 && lists === null;
+
+    const degraded = reviews === null || noFavouritesResolved || listsFailed;
 
     return data<ProfilePageData>(
-        { profile, reviews, favourites, page, site: siteConfig() },
+        { profile, reviews, favourites, lists, page, site: siteConfig() },
         { headers: { 'Cache-Control': degraded ? PRIVATE_NO_STORE : CACHE_PROFILE } },
     );
 }
 
 export function ProfilePage({ loaderData }: Route.ComponentProps) {
-    const { profile, reviews, favourites } = loaderData;
+    const { profile, reviews, favourites, lists } = loaderData;
     const { activity, library, scores, playtime } = profile;
 
     // Published, with nothing on it at all: nothing recorded, wished for or chosen as a favourite, and
@@ -247,6 +259,7 @@ export function ProfilePage({ loaderData }: Route.ComponentProps) {
     const nothingAtAll = library.recorded === 0
         && library.wishlisted === 0
         && profile.favourites === 0
+        && (profile.lists ?? 0) === 0
         && activity.trackingSince === null
         && activity.months.length === 0;
 
@@ -328,6 +341,9 @@ export function ProfilePage({ loaderData }: Route.ComponentProps) {
                             count={profile.favourites}
                             favourites={favourites}
                         />
+
+                        {/* What they made to be read, beside what they chose to be looked at (ADR 0117). */}
+                        <ProfileLists owner={profile} count={profile.lists ?? 0} lists={lists} />
 
                         <div className="profile-tiles">
                             <StatTile

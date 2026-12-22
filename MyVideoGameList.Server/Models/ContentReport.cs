@@ -30,20 +30,22 @@ public static class ReportReason
 }
 
 /// <summary>
-/// One reader's report of one published review, or of one public profile's name, picture and bio.
+/// One reader's report of one published review, of one public profile's name, picture and bio, or of one
+/// published custom list.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>The reporter's data, and it says so with <see cref="UserId"/>.</b> The ownership guard finds a
 /// member's tables by that column, so a report is deleted with the reporter's account and is in the
 /// reporter's export (ADR 0024). The admin page never shows it: it is there to hold a reader to one
-/// report of each thing, by two filtered unique indexes, and to be deleted with them.
+/// report of each thing, by three filtered unique indexes, and to be deleted with them.
 /// </para>
 /// <para>
-/// <b>Exactly one of <see cref="ReviewId"/> and <see cref="ProfileUserId"/></b>, which a check constraint
-/// holds. Both cascade, so a review deleted by its author, or an account deleted, takes the reports about
-/// it: nothing is left for an admin to act on. Both are optional, so the guard's rule for a required
-/// pointer to a parent does not reach them; they cascade because a report about nothing is nothing.
+/// <b>Exactly one of <see cref="ReviewId"/>, <see cref="ProfileUserId"/> and <see cref="CustomListId"/></b>,
+/// which a check constraint holds. All three cascade, so a review or a list deleted by its author, or an
+/// account deleted, takes the reports about it: nothing is left for an admin to act on. All are optional,
+/// so the guard's rule for a required pointer to a parent does not reach them; they cascade because a
+/// report about nothing is nothing. The list is the third subject since ADR 0117.
 /// </para>
 /// <para>
 /// <b>It lives until an admin answers it</b>, by acting on what it reports or by dismissing it, and is
@@ -61,11 +63,14 @@ public class ContentReport
     /// <summary>The reader who reported it.</summary>
     public required string UserId { get; set; }
 
-    /// <summary>The review reported, or null when it is a profile.</summary>
+    /// <summary>The review reported, or null when it is a profile or a list.</summary>
     public int? ReviewId { get; set; }
 
-    /// <summary>The account whose profile was reported, or null when it is a review.</summary>
+    /// <summary>The account whose profile was reported, or null when it is a review or a list.</summary>
     public string? ProfileUserId { get; set; }
+
+    /// <summary>The custom list reported, or null when it is a review or a profile.</summary>
+    public int? CustomListId { get; set; }
 
     /// <summary>One of <see cref="ReportReason"/>.</summary>
     public required string Reason { get; set; }
@@ -79,4 +84,5 @@ public class ContentReport
     public ApplicationUser User { get; set; } = null!;
     public Review? Review { get; set; }
     public ApplicationUser? ProfileUser { get; set; }
+    public CustomList? CustomList { get; set; }
 }

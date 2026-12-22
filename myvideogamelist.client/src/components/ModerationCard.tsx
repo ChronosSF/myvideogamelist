@@ -9,12 +9,15 @@ import { profilePath } from '@/lib/profilePath';
 import { formatDate } from '@/lib/stats';
 import {
     reasonLabel,
+    type HiddenList,
     type HiddenReview,
     type ProfileFields,
     type Report,
+    type ReportedList,
     type ReportedProfile,
     type ReportedReview,
 } from '@/types/moderation';
+import { customListPath } from '@/lib/customListPath';
 
 interface ModerationCardProps {
     moderation: UseModerationAdminResult;
@@ -34,8 +37,8 @@ function reportCount(reports: Report[]): string {
  * What readers reported, and what an admin did about it (ADR 0076).
  *
  * The one part of the admin page that touches a member's own words, and it touches them in two ways only:
- * a review hidden from everybody but its author, and a display name, picture or bio cleared, as its owner's
- * own blank would. It shows a member's words only because a reader reported them, or because they were
+ * a review or a custom list hidden from everybody but its author (ADR 0117), and a display name, picture or
+ * bio cleared, as its owner's own blank would. It shows a member's words only because a reader reported them, or because they were
  * hidden here, and it never shows who reported. Every act answers every report of the thing, and dismissing
  * answers them and changes nothing else.
  */
@@ -53,7 +56,9 @@ export function ModerationCard({ moderation }: ModerationCardProps) {
             </div>
         );
     } else {
-        const nothing = data.reviews.length === 0 && data.profiles.length === 0;
+        const lists = data.lists ?? [];
+        const hiddenLists = data.hiddenLists ?? [];
+        const nothing = data.reviews.length === 0 && data.profiles.length === 0 && lists.length === 0;
         body = (
             <>
                 {/* A read that failed after one that answered keeps what that one showed, so it says so above it:
@@ -82,13 +87,18 @@ export function ModerationCard({ moderation }: ModerationCardProps) {
                         {data.profiles.map(item => (
                             <ReportedProfileItem key={`profile-${item.accountId}`} item={item} moderation={moderation} />
                         ))}
+                        {lists.map(item => (
+                            <ReportedListItem key={`list-${item.listId}`} item={item} moderation={moderation} />
+                        ))}
                     </ul>
                 )}
 
-                {(data.reviewsTotal > data.reviews.length || data.profilesTotal > data.profiles.length) && (
+                {(data.reviewsTotal > data.reviews.length
+                    || data.profilesTotal > data.profiles.length
+                    || (data.listsTotal ?? 0) > lists.length) && (
                     <p className="admin-hint mt-3">
-                        {`Showing ${formatCount(data.reviews.length + data.profiles.length)} of `
-                            + `${formatCount(data.reviewsTotal + data.profilesTotal)}. Answer these to see the rest.`}
+                        {`Showing ${formatCount(data.reviews.length + data.profiles.length + lists.length)} of `
+                            + `${formatCount(data.reviewsTotal + data.profilesTotal + (data.listsTotal ?? 0))}. Answer these to see the rest.`}
                     </p>
                 )}
 
@@ -109,6 +119,24 @@ export function ModerationCard({ moderation }: ModerationCardProps) {
                         {`The ${formatCount(data.hidden.length)} hidden last, of ${formatCount(data.hiddenTotal)}.`}
                     </p>
                 )}
+
+                <h3 className="moderation-subhead">Hidden lists</h3>
+                {hiddenLists.length === 0 ? (
+                    <p className="admin-hint">
+                        No list is hidden. A list hidden from a report shows here, where it can be shown again.
+                    </p>
+                ) : (
+                    <ul className="admin-list" aria-label="Hidden lists">
+                        {hiddenLists.map(item => (
+                            <HiddenListItem key={item.listId} item={item} moderation={moderation} />
+                        ))}
+                    </ul>
+                )}
+                {(data.hiddenListsTotal ?? 0) > hiddenLists.length && (
+                    <p className="admin-hint mt-3">
+                        {`The ${formatCount(hiddenLists.length)} hidden last, of ${formatCount(data.hiddenListsTotal ?? 0)}.`}
+                    </p>
+                )}
             </>
         );
     }
@@ -117,8 +145,8 @@ export function ModerationCard({ moderation }: ModerationCardProps) {
         <section className="admin-card" aria-labelledby="admin-moderation-heading">
             <h2 id="admin-moderation-heading" className="admin-card-title">Reports</h2>
             <p className="admin-hint">
-                What readers reported, the one reported longest ago first. Hiding a review takes it off every page
-                but its author&rsquo;s; clearing a name, picture or bio empties it as its owner&rsquo;s own blank
+                What readers reported, the one reported longest ago first. Hiding a review or a list takes it off
+                every page but its author&rsquo;s; clearing a name, picture or bio empties it as its owner&rsquo;s own blank
                 would. Either answers every report of it, and so does dismissing, which changes nothing else. Nobody
                 is told who reported, here or anywhere. A change leaves the site&rsquo;s cache within seconds.
             </p>
@@ -324,6 +352,97 @@ function HiddenReviewItem({ item, moderation }: { item: HiddenReview; moderation
                 </button>
             </div>
             <p className="moderation-text moderation-text-short" dir="auto">{item.body}</p>
+            {error !== null && <p className="admin-error" role="alert">{error}</p>}
+        </li>
+    );
+}
+
+function ReportedListItem({ item, moderation }: { item: ReportedList; moderation: UseModerationAdminResult }) {
+    const { busy, error, run } = useAct();
+
+    return (
+        <li className="moderation-item">
+            <div className="admin-row">
+                <div>
+                    <p className="admin-row-name">
+                        <span className="admin-kind">List</span>
+                        {item.published
+                            ? <Link to={customListPath(item)} dir="auto">{item.name}</Link>
+                            : <span dir="auto">{item.name}</span>}
+                    </p>
+                    <p className="admin-row-meta">
+                        {'by '}
+                        <Link to={profilePath(item)}>{`@${item.userName}`}</Link>
+                        {item.displayName && <> (<bdi>{item.displayName}</bdi>)</>}
+                        {` · ${reportCount(item.reports)}`}
+                    </p>
+                </div>
+                <div className="admin-actions">
+                    <button
+                        type="button"
+                        className="admin-btn admin-btn-danger"
+                        onClick={() => void run('hide', () => moderation.hideList(item.listId))}
+                        disabled={busy !== null}
+                        aria-label={`Hide @${item.userName}'s list ${item.name}`}
+                    >
+                        {busy === 'hide' ? 'Hiding…' : 'Hide list'}
+                    </button>
+                    <button
+                        type="button"
+                        className="admin-btn admin-btn-quiet"
+                        onClick={() => void run('dismiss', () => moderation.dismissList(item.listId))}
+                        disabled={busy !== null}
+                        aria-label={`Dismiss the reports of @${item.userName}'s list ${item.name}`}
+                    >
+                        {busy === 'dismiss' ? 'Dismissing…' : 'Dismiss'}
+                    </button>
+                </div>
+            </div>
+
+            {!item.published && (
+                <p className="admin-hint">
+                    Not published any more: its owner has made it private, or their profile.
+                </p>
+            )}
+
+            {/* Every word its owner wrote on it, as written: its description, then its notes. Text nodes. */}
+            {item.description !== null && <p className="moderation-text" dir="auto">{item.description}</p>}
+            {item.notes.length > 0 && (
+                <ul className="moderation-text">
+                    {item.notes.map((note, i) => <li key={i} dir="auto">{note}</li>)}
+                </ul>
+            )}
+            <ReportList reports={item.reports} />
+            {error !== null && <p className="admin-error" role="alert">{error}</p>}
+        </li>
+    );
+}
+
+function HiddenListItem({ item, moderation }: { item: HiddenList; moderation: UseModerationAdminResult }) {
+    const { busy, error, run } = useAct();
+
+    return (
+        <li className="moderation-item">
+            <div className="admin-row">
+                <div>
+                    <p className="admin-row-name"><span dir="auto">{item.name}</span></p>
+                    <p className="admin-row-meta">
+                        {'by '}
+                        <Link to={profilePath(item)}>{`@${item.userName}`}</Link>
+                        {` · hidden ${formatDate(item.hiddenAt)}`}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    className="admin-btn"
+                    onClick={() => void run('show', () => moderation.showList(item.listId))}
+                    disabled={busy !== null}
+                    aria-label={`Show @${item.userName}'s list ${item.name} again`}
+                >
+                    {busy === 'show' ? 'Showing…' : 'Show again'}
+                </button>
+            </div>
+            {item.description !== null && <p className="moderation-text moderation-text-short" dir="auto">{item.description}</p>}
             {error !== null && <p className="admin-error" role="alert">{error}</p>}
         </li>
     );

@@ -62,6 +62,6 @@ public class WithdrawalFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(0, await StoredReviewsAsync(account.Id));
         var invalidation = Assert.Single(api.Edge.SentSince(sent));
         Assert.Equal("account deleted", invalidation.Reason);
-        Assert.Equal([$"/u/{account.PublicId}*", "/sitemaps/profiles-*"], invalidation.Paths);
+        Assert.Equal([$"/u/{account.PublicId}*", "/sitemaps/profiles-*", "/sitemaps/lists-*"], invalidation.Paths);
     }
 }

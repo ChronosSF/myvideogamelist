@@ -38,6 +38,11 @@ export interface PublicProfile {
      * API a release behind, mid-deploy.
      */
     listed: boolean;
+    /**
+     * How many custom lists they have published that a reader may see (ADR 0117), which decides whether the
+     * section appears, as the favourites' count does. Absent from an API a release behind, mid-deploy.
+     */
+    lists?: number;
 }
 
 /**

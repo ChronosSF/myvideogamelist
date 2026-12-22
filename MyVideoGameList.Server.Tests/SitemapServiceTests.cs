@@ -202,6 +202,54 @@ public class SitemapServiceTests
 
         var summary = await new SitemapService(db).GetSummaryAsync();
 
-        Assert.Equal(new(0, 0, SitemapService.PageSize), summary);
+        Assert.Equal(new(0, 0, SitemapService.PageSize, 0), summary);
+    }
+
+    // ── Custom lists (ADR 0117) ──────────────────────────────────────────────────────────────
+
+    private static void AddList(
+        ApplicationDbContext db, string userId, string publicId, string name, string visibility = CustomListVisibility.Public,
+        bool hidden = false, params int[] gameIds)
+    {
+        var list = new CustomList
+        {
+            UserId = userId, PublicId = publicId, Name = name, Visibility = visibility,
+            CreatedAt = Now, UpdatedAt = Now, PublishedAt = Now, HiddenAt = hidden ? Now : null,
+        };
+        db.CustomLists.Add(list);
+        db.SaveChanges();
+        foreach (var gameId in gameIds)
+            db.CustomListItems.Add(new CustomListItem { CustomListId = list.Id, UserId = userId, GameId = gameId, AddedAt = Now });
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task GetListsAsync_ListsOnlyAPublishedListThatHoldsAGame_AsTheHalvesOfItsAddress()
+    {
+        using var db = NewDb();
+        AddAccount(db, "user-1", "AliceInChains", ProfileVisibility.Public);
+        AddAccount(db, "user-2", "Sam", ProfileVisibility.Private);
+        AddList(db, "user-1", "q9bdkhz2mx7c", "Co-op", gameIds: 1);
+        AddList(db, "user-1", "x7cq9bdkhz2m", "Empty");
+        AddList(db, "user-1", "hz2mx7cq9bdk", "Private", CustomListVisibility.Private, gameIds: 1);
+        AddList(db, "user-1", "bdkhz2mx7cq9", "Hidden", hidden: true, gameIds: 1);
+        AddList(db, "user-2", "kz9q2mxw7cb4", "On a private profile", gameIds: 1);
+        var sitemap = new SitemapService(db);
+
+        Assert.Equal(
+            [new MyVideoGameList.Server.DTOs.SitemapListDto("q9bdkhz2mx7c", "Co-op")],
+            await sitemap.GetListsAsync(1));
+        Assert.Equal(1, (await sitemap.GetSummaryAsync()).Lists);
+        Assert.Empty(await sitemap.GetListsAsync(2));
+    }
+
+    [Fact]
+    public async Task GetProfilesAsync_ListsAProfileWhoseOnlyContentIsAListHoldingAGame()
+    {
+        using var db = NewDb();
+        AddAccount(db, "user-1", "AliceInChains", ProfileVisibility.Public);
+        AddList(db, "user-1", "q9bdkhz2mx7c", "Co-op", gameIds: 1);
+
+        Assert.Single(await new SitemapService(db).GetProfilesAsync(1));
     }
 }

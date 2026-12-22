@@ -42,7 +42,9 @@ public record UserDataExportDto(
     IReadOnlyList<ListNameExportDto> ListNames,
     IReadOnlyList<ImportJobExportDto> ImportJobs,
     IReadOnlyList<ImportRowExportDto> ImportRows,
-    IReadOnlyList<ContentReportExportDto> Reports);
+    IReadOnlyList<ContentReportExportDto> Reports,
+    IReadOnlyList<CustomListExportDto> CustomLists,
+    IReadOnlyList<CustomListItemExportDto> CustomListItems);
 
 /// <summary>
 /// The account row itself — the columns MVGL added to Identity's user, plus the address and the
@@ -228,18 +230,23 @@ public record ReviewExportDto(
 /// carries one.
 /// </remarks>
 /// <param name="UserName">
-/// Whose review or profile it is, while their profile is public; null once it is not. The user reported
+/// Whose review, profile or list it is, while their profile is public; null once it is not. The user reported
 /// it while it was published, and a private profile says no more to them than to anybody else, its name
 /// since a rename included (ADR 0027 §7).
 /// </param>
-/// <param name="GameId">The game the reported review is about, or null for a profile.</param>
+/// <param name="GameId">The game the reported review is about, or null for a profile or a list.</param>
 /// <param name="Reason">The reason's permanent key, such as <c>spam</c>.</param>
+/// <param name="ListId">
+/// The reported custom list's public id while a reader may still see it, or null: for a review or a
+/// profile, and once the list is withdrawn, for <paramref name="UserName"/>'s reason (ADR 0117).
+/// </param>
 public record ContentReportExportDto(
     string? UserName,
     int? GameId,
     string Reason,
     string? Note,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? ListId);
 
 /// <summary>
 /// One tag the user made, whether or not any game carries it now.
@@ -276,6 +283,32 @@ public record WishlistExportDto(int GameId, DateTimeOffset AddedAt);
 /// number is the data and a rank would be one reading of it.
 /// </param>
 public record FavouriteExportDto(int GameId, DateTimeOffset AddedAt, int? Position);
+
+/// <summary>
+/// One custom list the user made, whatever its visibility (ADR 0117).
+/// </summary>
+/// <remarks>
+/// Its public id is its key here, which <see cref="CustomListItemExportDto.ListId"/> names it by, as a tag
+/// is named by its name: the row's own id means nothing outside this database.
+/// </remarks>
+/// <param name="HiddenAt">When an admin hid it from everybody else, or null: done to the user's own words, so theirs to know.</param>
+public record CustomListExportDto(
+    string ListId,
+    string Name,
+    string? Description,
+    string Visibility,
+    bool IsRanked,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? PublishedAt,
+    DateTimeOffset? HiddenAt);
+
+/// <summary>One game on one of the user's custom lists, with its note and its hand-order number.</summary>
+/// <param name="Position">
+/// The sparse number the list is ordered by, or null for a game never placed, exported as stored for the
+/// reason the favourites' is (ADR 0054 §9).
+/// </param>
+public record CustomListItemExportDto(string ListId, int GameId, int? Position, string? Note, DateTimeOffset AddedAt);
 
 /// <summary>
 /// How the user has chosen to sort one status list. Only the lists they actually re-sorted have a

@@ -263,6 +263,9 @@ function stubProfileApi(answers: { profile: Array<number | 'unreachable'>; revie
         if (url.includes('/favourites')) {
             return new Response(JSON.stringify({ userName: 'ChronosSF', games: [] }), { status: 200 });
         }
+        if (url.includes('/lists')) {
+            return new Response(JSON.stringify({ userName: 'ChronosSF', lists: [] }), { status: 200 });
+        }
         // The profile itself, answered in turn with each of these, repeating the last.
         const answer = answers.profile[Math.min(call++, answers.profile.length - 1)];
         if (answer === 'unreachable') throw new TypeError('Failed to fetch');

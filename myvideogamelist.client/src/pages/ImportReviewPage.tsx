@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { GameCover } from '@/components/GameCover';
 import { ImportCandidateButton } from '@/components/ImportCandidateButton';
-import { ImportRowSearch } from '@/components/ImportRowSearch';
+import { GameSearchPicker } from '@/components/GameSearchPicker';
 import { PageHeader } from '@/components/PageHeader';
 import { useAuth } from '@/hooks/useAuth';
 import { useLists } from '@/hooks/useLists';
@@ -508,8 +508,9 @@ export function ImportReviewPage() {
                                             which the matcher has not been over yet and usually
                                             places on its own. */}
                                         {searchable(row) && (
-                                            <ImportRowSearch
-                                                title={row.title}
+                                            <GameSearchPicker
+                                                initialQuery={row.title}
+                                                name={`Search IGDB for ${row.title}`}
                                                 prompt={row.candidates.length > 0 ? 'None of these?' : undefined}
                                                 open={searchingRow === row.id}
                                                 onOpenChange={open => setSearchingRow(open ? row.id : null)}
@@ -524,8 +525,8 @@ export function ImportReviewPage() {
                                             file's title above does not, so a wrong one can be seen
                                             before it is imported. */}
                                         {changeable(row) && (
-                                            <ImportRowSearch
-                                                title={row.title}
+                                            <GameSearchPicker
+                                                initialQuery={row.title}
                                                 prompt={row.game
                                                     ? <>Matched to <span className="text-fg-soft">{titleAndYear(row.game)}</span>.</>
                                                     : 'Not the right game?'}

@@ -20,4 +20,8 @@ public interface ISitemapService
     /// <param name="page">1-based. A page past the end is an empty list, not an error.</param>
     Task<IReadOnlyList<SitemapProfileDto>> GetProfilesAsync(
         int page, CancellationToken cancellationToken = default);
+
+    /// <param name="page">1-based. A page past the end is an empty list, not an error.</param>
+    Task<IReadOnlyList<SitemapListDto>> GetListsAsync(
+        int page, CancellationToken cancellationToken = default);
 }

@@ -20,7 +20,8 @@ namespace MyVideoGameList.Server.Services;
 /// export's and the deletion's. What goes is what the library is: the games, everything recorded
 /// about them, the wishlist, the favourites, and the event log that the history page and the activity
 /// statistics are read from. What stays is the account's own: its tags, its names for the lists, its
-/// sort preferences, its import receipts, and the reports it made about other people's words. See
+/// sort preferences, its import receipts, the reports it made about other people's words, and the custom
+/// lists it made (ADR 0117). See
 /// <c>docs/decisions/0095-*</c>.
 /// </para>
 /// <para>
@@ -82,7 +83,9 @@ public sealed class LibraryResetService(
     /// neither an import of another tracker's export nor of our own brings them back (ADR 0083). An
     /// import's job and its receipt stay, and a pending job's rows stay to be reviewed, with some of
     /// them selected again (<see cref="ImportService.SelectAgainRowsSkippedForTheLibraryAsync"/>). A
-    /// report stays because it is about somebody else's words, not this library.
+    /// report stays because it is about somebody else's words, not this library. A custom list stays with its
+    /// games, because it is something its owner made and may have published, with no entry under it (spec
+    /// §14, ADR 0117).
     /// </remarks>
     internal static readonly IReadOnlySet<Type> Kept = new HashSet<Type>
     {
@@ -92,6 +95,8 @@ public sealed class LibraryResetService(
         typeof(ImportJob),
         typeof(ImportRow),
         typeof(ContentReport),
+        typeof(CustomList),
+        typeof(CustomListItem),
     };
 
     /// <summary>What the start over's statement deleted, as PostgreSQL counted it.</summary>

@@ -40,6 +40,15 @@ function withoutProfile(accountId: string) {
     });
 }
 
+/** The queue without one reported list, as an act on it leaves it. */
+function withoutList(listId: string) {
+    return (queue: ModerationQueue): ModerationQueue => ({
+        ...queue,
+        lists: (queue.lists ?? []).filter(l => l.listId !== listId),
+        listsTotal: Math.max(0, (queue.listsTotal ?? 0) - ((queue.lists ?? []).some(l => l.listId === listId) ? 1 : 0)),
+    });
+}
+
 /**
  * The admin page's moderation card: what readers reported and what was hidden, and the acts an admin may
  * take on them (ADR 0076).
@@ -140,7 +149,41 @@ export function useModerationAdmin(accountId: string | null) {
         [act],
     );
 
-    return { ...resource, hideReview, showReview, dismissReview, clearProfile, dismissProfile };
+    const hideList = useCallback(
+        (listId: string) => act(
+            `/api/admin/moderation/lists/${listId}/hidden`,
+            { method: 'PUT' },
+            'That list is not there any more, or nobody has an open report of it now: its owner may have deleted it.',
+            withoutList(listId),
+        ),
+        [act],
+    );
+
+    const showList = useCallback(
+        (listId: string) => act(
+            `/api/admin/moderation/lists/${listId}/hidden`,
+            { method: 'DELETE' },
+            'That list is not hidden any more, or its owner has deleted it.',
+            queue => ({
+                ...queue,
+                hiddenLists: (queue.hiddenLists ?? []).filter(l => l.listId !== listId),
+                hiddenListsTotal: Math.max(0, (queue.hiddenListsTotal ?? 0) - ((queue.hiddenLists ?? []).some(l => l.listId === listId) ? 1 : 0)),
+            }),
+        ),
+        [act],
+    );
+
+    const dismissList = useCallback(
+        (listId: string) => act(
+            `/api/admin/moderation/lists/${listId}/reports`,
+            { method: 'DELETE' },
+            'Those reports are not there any more.',
+            withoutList(listId),
+        ),
+        [act],
+    );
+
+    return { ...resource, hideReview, showReview, dismissReview, clearProfile, dismissProfile, hideList, showList, dismissList };
 }
 
 export type UseModerationAdminResult = ReturnType<typeof useModerationAdmin>;

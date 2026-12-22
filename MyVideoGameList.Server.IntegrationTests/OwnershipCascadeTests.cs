@@ -141,6 +141,7 @@ public class OwnershipCascadeTests(ApiFactory api) : IClassFixture<ApiFactory>
         // fails here first, so the walk below cannot quietly shrink to nothing and pass.
         Assert.Equal(
             [
+                (nameof(CustomList), nameof(CustomListItem)),
                 (nameof(ImportJob), nameof(ImportRow)),
                 (nameof(Tag), nameof(UserGameEntryTag)),
                 (nameof(UserGameEntry), nameof(Review)),
@@ -272,16 +273,25 @@ public class OwnershipCascadeTests(ApiFactory api) : IClassFixture<ApiFactory>
         await Write(HttpMethod.Put, "/api/user/list-names",
             new UpdateListNamesDto([new ListNameInputDto(ListStatusKeys.Backlog, "Pile of shame")]));
 
+        // CustomLists, CustomListItems: a list of the account's own with both games on it, one with a note,
+        // one placed by hand (ADR 0117).
+        var made = await browser.SendAsync(HttpMethod.Post, "/api/custom-lists", new NewCustomListDto("Co-op", null, false, Played));
+        var list = await made.ReadAsync<OwnCustomListDto>(HttpStatusCode.Created);
+        await Write(HttpMethod.Put, $"/api/custom-lists/{list.ListId}/games/{Wanted}");
+        await Write(HttpMethod.Put, $"/api/custom-lists/{list.ListId}/games/{Played}/note", new CustomListNoteDto("Finish it together."));
+        await Write(HttpMethod.Patch, $"/api/custom-lists/{list.ListId}/positions", new SetPositionsDto([new PositionDto(Wanted, 1024)]));
+
         // ImportJobs, ImportRows: a pending job, whose rows are kept until it closes (ADR 0039).
         await browser.UploadGrouveeAsync(Played, Wanted);
 
-        // ContentReports: somebody else's published review, and their profile (ADR 0076). Somebody of
-        // their own for each account recorded, so that deleting one recorded account takes no report
-        // another recorded account made.
-        var reported = await PublishedReviewerAsync();
+        // ContentReports: somebody else's published review, their profile (ADR 0076) and their published
+        // list (ADR 0117). Somebody of their own for each account recorded, so that deleting one recorded
+        // account takes no report another recorded account made.
+        var (reported, reportedList) = await PublishedReviewerAsync();
         await Write(HttpMethod.Post, "/api/reports", new ReportInputDto(reported, Played, ReportReason.Spam, null));
         await Write(HttpMethod.Post, "/api/reports",
             new ReportInputDto(reported, null, ReportReason.Impersonation, "Not who they say."));
+        await Write(HttpMethod.Post, "/api/reports", new ReportInputDto(reported, null, ReportReason.Abuse, null, reportedList));
 
         // AspNetUserClaims, AspNetUserLogins, AspNetUserTokens, AspNetUserRoles: Identity's, but
         // somebody's all the same, and deleted with the account by the same means.
@@ -302,10 +312,11 @@ public class OwnershipCascadeTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     /// <summary>
-    /// An account of its own with a public profile and a public review of the played game, for an account
-    /// being recorded to report. Its public id, which a report names it by (ADR 0096).
+    /// An account of its own with a public profile, a public review of the played game and a published list,
+    /// for an account being recorded to report. Its public id, which a report names it by (ADR 0096), and
+    /// the list's.
     /// </summary>
-    private async Task<string> PublishedReviewerAsync()
+    private async Task<(string PublicId, string ListId)> PublishedReviewerAsync()
     {
         using var browser = api.CreateBrowser();
         var account = await browser.RegisterAsync(Browsers.NewUserName("reported"));
@@ -315,7 +326,12 @@ public class OwnershipCascadeTests(ApiFactory api) : IClassFixture<ApiFactory>
         await (await browser.SendAsync(HttpMethod.Put, $"/api/entries/{Played}/review",
             new ReviewInputDto("Published.", false, ReviewVisibility.Public, null))).ExpectAsync(HttpStatusCode.OK);
 
-        return account.PublicId;
+        var made = await browser.SendAsync(HttpMethod.Post, "/api/custom-lists", new NewCustomListDto("Published", null, false, Played));
+        var list = await made.ReadAsync<OwnCustomListDto>(HttpStatusCode.Created);
+        await (await browser.SendAsync(HttpMethod.Put, $"/api/custom-lists/{list.ListId}",
+            new CustomListDetailsDto("Published", null, false, CustomListVisibility.Public))).ExpectAsync(HttpStatusCode.OK);
+
+        return (account.PublicId, list.ListId);
     }
 
     private static void Succeeded(IdentityResult result) =>

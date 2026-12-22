@@ -52,7 +52,11 @@ public class ContentReportModelTests
 
         var checks = Reports(Model(db, which)).GetCheckConstraints().ToDictionary(c => c.Name!, c => c.Sql);
 
-        Assert.Equal("(\"ReviewId\" IS NULL) <> (\"ProfileUserId\" IS NULL)", checks["CK_ContentReports_OneSubject"]);
+        // Exactly one of three since ADR 0117 made a custom list the third subject: counted, because a `<>`
+        // between two null tests says "exactly one" only of two pointers.
+        Assert.Equal(
+            "num_nonnulls(\"ReviewId\", \"ProfileUserId\", \"CustomListId\") = 1",
+            checks["CK_ContentReports_OneSubject"]);
         Assert.Equal(
             "\"Reason\" IN ('spam', 'abuse', 'impersonation', 'illegal', 'rights', 'other')",
             checks["CK_ContentReports_Reason"]);
@@ -62,8 +66,8 @@ public class ContentReportModelTests
     [MemberData(nameof(Models))]
     public void ContentReport_IsOnePerReaderOfEachThing(string which)
     {
-        // Two partial indexes, because PostgreSQL holds two nulls distinct and one index over both
-        // pointers would let a reader report one profile any number of times.
+        // A partial index per pointer, because PostgreSQL holds two nulls distinct and one index over them
+        // all would let a reader report one profile any number of times.
         using var db = NewDb();
 
         var unique = Reports(Model(db, which)).GetIndexes()
@@ -76,6 +80,7 @@ public class ContentReportModelTests
 
         Assert.Equal(
             [
+                ("UserId,CustomListId", "\"CustomListId\" IS NOT NULL"),
                 ("UserId,ProfileUserId", "\"ProfileUserId\" IS NOT NULL"),
                 ("UserId,ReviewId", "\"ReviewId\" IS NOT NULL"),
             ],
@@ -84,7 +89,7 @@ public class ContentReportModelTests
 
     [Theory]
     [MemberData(nameof(Models))]
-    public void ContentReport_GoesWithItsReader_ItsReview_AndTheAccountItReports(string which)
+    public void ContentReport_GoesWithItsReader_WhatItReports_AndTheAccountItReports(string which)
     {
         using var db = NewDb();
 
@@ -95,6 +100,7 @@ public class ContentReportModelTests
 
         Assert.Equal(
             [
+                (nameof(ContentReport.CustomListId), DeleteBehavior.Cascade),
                 (nameof(ContentReport.ProfileUserId), DeleteBehavior.Cascade),
                 (nameof(ContentReport.ReviewId), DeleteBehavior.Cascade),
                 (nameof(ContentReport.UserId), DeleteBehavior.Cascade),

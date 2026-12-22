@@ -61,3 +61,16 @@ describe('sitemapFileNames', () => {
         expect(sitemapFileNames({ games: 5, profiles: 5, pageSize: 0 })).toEqual(['pages.xml']);
     });
 });
+
+describe('the lists sitemap files (ADR 0117)', () => {
+    it('parses a lists file as strictly as the others', () => {
+        expect(sitemapFileFrom('lists-1.xml')).toEqual({ kind: 'lists', page: 1 });
+        expect(sitemapFileFrom('lists-01.xml')).toBeNull();
+    });
+
+    it('names a lists file for each page of published lists, after the profiles, and none for an API that has none', () => {
+        expect(sitemapFileNames({ games: 1, profiles: 1, lists: 3, pageSize: 2 }))
+            .toEqual(['pages.xml', 'games-1.xml', 'profiles-1.xml', 'lists-1.xml', 'lists-2.xml']);
+        expect(sitemapFileNames({ games: 1, profiles: 1, pageSize: 2 })).toEqual(['pages.xml', 'games-1.xml', 'profiles-1.xml']);
+    });
+});

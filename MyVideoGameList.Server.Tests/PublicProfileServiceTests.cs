@@ -680,4 +680,136 @@ public class PublicProfileServiceTests
         await igdb.DidNotReceiveWithAnyArgs()
             .GetGamesAsync(Arg.Any<IEnumerable<int>>(), Arg.Any<CancellationToken>());
     }
+
+    // ── Custom lists (ADR 0117) ──────────────────────────────────────────────────────────────
+
+    private const string ListId = "q9bdkhz2mx7c";
+
+    private static CustomList AddList(
+        ApplicationDbContext db,
+        string userId,
+        string publicId = ListId,
+        string visibility = CustomListVisibility.Public,
+        DateTimeOffset? publishedAt = null,
+        DateTimeOffset? hiddenAt = null,
+        params (int GameId, int? Position, string? Note)[] games)
+    {
+        var list = new CustomList
+        {
+            UserId = userId,
+            PublicId = publicId,
+            Name = "Co-op worth finishing",
+            Description = "For two.",
+            Visibility = visibility,
+            IsRanked = true,
+            CreatedAt = Now,
+            UpdatedAt = Now,
+            PublishedAt = publishedAt ?? Now,
+            HiddenAt = hiddenAt,
+        };
+        db.CustomLists.Add(list);
+        db.SaveChanges();
+        foreach (var (gameId, position, note) in games)
+        {
+            db.CustomListItems.Add(new CustomListItem
+            {
+                CustomListId = list.Id, UserId = userId, GameId = gameId, Position = position, Note = note, AddedAt = Now,
+            });
+        }
+        db.SaveChanges();
+        return list;
+    }
+
+    [Fact]
+    public async Task GetPublishedListAsync_APublishedList_ReturnsItsGamesInItsOrderWithTheirNotesAndItsOwner()
+    {
+        using var db = NewDb();
+        AddAccount(db, UserId, "alex", displayName: "Alex");
+        AddList(db, UserId, games: [(1, 2048, "Second."), (2, 1024, null), (3, null, "Unplaced."), (4, null, null)]);
+        var service = NewService(db, IgdbKnowing(Game(1, "One"), Game(2, "Two"), Game(3, "Three")));
+
+        var list = await service.GetPublishedListAsync(ListId);
+
+        Assert.NotNull(list);
+        Assert.Equal(("Co-op worth finishing", "For two.", true), (list.Name, list.Description, list.IsRanked));
+        Assert.Equal((AlexId, "alex", "Alex"), (list.Owner.PublicId, list.Owner.UserName, list.Owner.DisplayName));
+        // Game 4 is past what the cache can describe: left out, still counted.
+        Assert.Equal([(2, null), (1, "Second."), (3, "Unplaced.")], list.Games.Select(g => (g.Id, g.Note)));
+        Assert.Equal(4, list.Total);
+    }
+
+    [Theory]
+    [InlineData(CustomListVisibility.Private, ProfileVisibility.Public, false)]
+    [InlineData(CustomListVisibility.Public, ProfileVisibility.Private, false)]
+    [InlineData(CustomListVisibility.Public, ProfileVisibility.Public, true)]
+    public async Task GetPublishedListAsync_ShutByAnyOfItsThreeGates_IsTheSameNull(string listVisibility, string profile, bool hidden)
+    {
+        using var db = NewDb();
+        AddAccount(db, UserId, "alex", visibility: profile);
+        AddList(db, UserId, visibility: listVisibility, hiddenAt: hidden ? Now : null);
+
+        Assert.Null(await NewService(db).GetPublishedListAsync(ListId));
+    }
+
+    [Theory]
+    [InlineData("zzzzzzzzzzzz")]
+    [InlineData("Q9BDKHZ2MX7C")]
+    [InlineData("q9bdkhz2mx7")]
+    [InlineData("co-op")]
+    public async Task GetPublishedListAsync_AnIdNobodyHoldsOrOneThatCannotBeOne_IsNull(string listId)
+    {
+        // Only the list's own id is looked up (ADR 0117): matched exactly, and never as a name.
+        using var db = NewDb();
+        AddAccount(db, UserId, "alex");
+        AddList(db, UserId);
+
+        Assert.Null(await NewService(db).GetPublishedListAsync(listId));
+    }
+
+    [Fact]
+    public async Task GetListsAsync_ThePublishedOnes_NewestPublishedFirst_WithTheirFirstCovers()
+    {
+        using var db = NewDb();
+        AddAccount(db, UserId, "alex");
+        AddList(db, UserId, "q9bdkhz2mx7c", publishedAt: Now.AddDays(-2),
+            games: [(1, null, null), (2, null, null), (3, null, null), (4, null, null), (5, null, null), (6, null, null)]);
+        AddList(db, UserId, "x7cq9bdkhz2m", publishedAt: Now.AddDays(-1));
+        AddList(db, UserId, "hz2mx7cq9bdk", visibility: CustomListVisibility.Private);
+        AddList(db, UserId, "bdkhz2mx7cq9", hiddenAt: Now);
+        var service = NewService(db, IgdbKnowing(Game(1, "One"), Game(3, "Three"), Game(4, "Four"), Game(5, "Five"), Game(6, "Six")));
+
+        var lists = await service.GetListsAsync(AlexId);
+
+        Assert.NotNull(lists);
+        Assert.Equal(["x7cq9bdkhz2m", "q9bdkhz2mx7c"], lists.Lists.Select(l => l.ListId));
+        Assert.Equal(6, lists.Lists[1].Games);
+        // Game 2 is not in the cache, so the row closes up rather than leaving a gap.
+        Assert.Equal([1, 3, 4, 5], lists.Lists[1].Covers.Select(c => c.Id));
+        Assert.Equal(2, (await service.GetProfileAsync(AlexId))!.Lists);
+    }
+
+    [Fact]
+    public async Task GetListsAsync_APrivateProfile_IsNull()
+    {
+        using var db = NewDb();
+        AddAccount(db, UserId, "alex", visibility: ProfileVisibility.Private);
+        AddList(db, UserId);
+
+        Assert.Null(await NewService(db).GetListsAsync(AlexId));
+    }
+
+    [Fact]
+    public async Task GetProfileAsync_APublishedListHoldingAGame_IsEnoughToBeListed_AndAnEmptyOneIsNot()
+    {
+        // A public figure counts what the page shows (#346): a profile whose only content is a list.
+        using var db = NewDb();
+        AddAccount(db, UserId, "alex");
+        var list = AddList(db, UserId);
+        Assert.False((await NewService(db).GetProfileAsync(AlexId))!.Listed);
+
+        db.CustomListItems.Add(new CustomListItem { CustomListId = list.Id, UserId = UserId, GameId = 1, AddedAt = Now });
+        db.SaveChanges();
+
+        Assert.True((await NewService(db).GetProfileAsync(AlexId))!.Listed);
+    }
 }

@@ -9,8 +9,13 @@ namespace MyVideoGameList.Server.Services.Edge;
 /// <b>The first goes at once, and the rest go together.</b> An account's withdrawal is passed on as
 /// soon as it arrives unless the same account sent one less than a minute ago. Then it waits for the
 /// minute, and everything else that account withdraws meanwhile joins it: one invalidation, carrying
-/// every path any of them named, sent after the last of them committed, so it covers them all. Every
-/// path is the profile's own wildcard, so in practice one path covers any number of withdrawals.
+/// every path any of them named, sent after the last of them committed, so it covers them all.
+/// </para>
+/// <para>
+/// <b>One send names one list, or all of them.</b> A profile is one wildcard whatever was withdrawn, but
+/// each custom list has a path of its own, and a list deleted and made again has a new one, so a loop could
+/// put any number in one send. More than one becomes <see cref="ProfileWithdrawals.EveryList"/>, which covers
+/// them for one path and costs the others' pages a render (ADR 0117 §4).
 /// </para>
 /// <para>
 /// <b>Twenty at that pace, then one every fifteen minutes.</b> Each account has a bucket of twenty
@@ -102,6 +107,7 @@ internal sealed class WithdrawalHold : IEdgeInvalidator, IDisposable
             return;
         }
 
+        invalidation = invalidation with { Paths = Bounded(invalidation.Paths) };
         EdgeInvalidation? send = null;
         TimeSpan? holdFor = null;
 
@@ -315,10 +321,20 @@ internal sealed class WithdrawalHold : IEdgeInvalidator, IDisposable
     private static EdgeInvalidation Merge(EdgeInvalidation first, EdgeInvalidation second) =>
         new(
             string.Join(", ", first.Reason.Split(", ").Concat(second.Reason.Split(", ")).Distinct()),
-            [.. first.Paths.Union(second.Paths, StringComparer.Ordinal)])
+            Bounded([.. first.Paths.Union(second.Paths, StringComparer.Ordinal)]))
         {
             Account = first.Account,
             AtOnce = first.AtOnce,
             WrittenAt = first.WrittenAt is { } a && second.WrittenAt is { } b ? (a > b ? a : b) : null,
         };
+
+    /// <summary>The same paths, with more than one list's among them as the one that covers every list.</summary>
+    private static IReadOnlyList<string> Bounded(IReadOnlyList<string> paths)
+    {
+        static bool IsList(string path) => path.StartsWith(ProfileWithdrawals.ListPrefix, StringComparison.Ordinal);
+
+        return paths.Count(IsList) <= 1
+            ? paths
+            : [.. paths.Where(path => !IsList(path)), ProfileWithdrawals.EveryList];
+    }
 }

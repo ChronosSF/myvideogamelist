@@ -65,4 +65,19 @@ public class SitemapController(ISitemapService sitemap) : ControllerBase
     {
         return Ok(await sitemap.GetProfilesAsync(page, cancellationToken));
     }
+
+    /// <summary>
+    /// One file's worth of published custom lists that hold a game, each as the parts of its address.
+    /// </summary>
+    /// <remarks>
+    /// Every list here passes the three gates its own page does (ADR 0117), so this discloses nothing that
+    /// page does not.
+    /// </remarks>
+    [HttpGet("lists")]
+    public async Task<ActionResult<IReadOnlyList<SitemapListDto>>> GetLists(
+        CancellationToken cancellationToken,
+        [FromQuery][Range(1, int.MaxValue)] int page = 1)
+    {
+        return Ok(await sitemap.GetListsAsync(page, cancellationToken));
+    }
 }

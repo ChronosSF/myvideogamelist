@@ -8,6 +8,7 @@ import { MIN_DISTRIBUTION_SCORES, MIN_MEMBER_SCORES, MIN_PLAYTHROUGH_SAMPLES } f
 import { IGDB_IMAGE_HOST } from '@/lib/securityHeaders';
 import { SIGNED_IN_FLAG } from '@/lib/signedInFlag';
 import { AVATAR_URL_MAX_LENGTH, BIO_MAX_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/types/auth';
+import { LIST_DESCRIPTION_MAX, LIST_NAME_MAX, LIST_NOTE_MAX, MAX_GAMES_PER_LIST, MAX_LISTS_PER_ACCOUNT } from '@/types/customList';
 import { DEFAULT_LOOK, PALETTE_IDS, PATTERN_IDS, TINT_IDS } from '@/types/look';
 
 /**
@@ -98,6 +99,18 @@ describe('what the client restates from the server', () => {
         expect(DISPLAY_NAME_MAX_LENGTH).toBe(intConstant(serverSource('Models/DisplayNamePolicy.cs'), 'MaxLength'));
         expect(AVATAR_URL_MAX_LENGTH).toBe(intConstant(serverSource('Models/AvatarUrlPolicy.cs'), 'MaxLength'));
         expect(BIO_MAX_LENGTH).toBe(intConstant(serverSource('Models/BioPolicy.cs'), 'MaxLength'));
+    });
+
+    it('holds a custom list to the limits the server does', () => {
+        // One server policy for every limit, restated here for the fields' own maxLength and the sentences
+        // that say why a list is full (spec §4, ADR 0117).
+        const policy = serverSource('Models/CustomListPolicy.cs');
+
+        expect(LIST_NAME_MAX).toBe(intConstant(policy, 'NameMaxLength'));
+        expect(LIST_DESCRIPTION_MAX).toBe(intConstant(policy, 'DescriptionMaxLength'));
+        expect(LIST_NOTE_MAX).toBe(intConstant(policy, 'NoteMaxLength'));
+        expect(MAX_GAMES_PER_LIST).toBe(intConstant(policy, 'MaxGames'));
+        expect(MAX_LISTS_PER_ACCOUNT).toBe(intConstant(policy, 'MaxListsPerAccount'));
     });
 
     it('says a figure is withheld under exactly the floors the server withholds it under', () => {

@@ -9,6 +9,10 @@ namespace MyVideoGameList.Server.Services;
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>A custom list is shown only through <see cref="PublishedLists"/></b>, three gates in one predicate
+/// (spec §6), and counts towards a listed profile once it holds a game.
+/// </para>
+/// <para>
 /// <b>An entry counts publicly only when it holds something the page shows</b>: a status, a score, a
 /// playthrough, or a review published on it. Notes and an ownership are the owner's alone (ADR 0030
 /// §3), and so are tags (ADR 0065 §7) and a private review; an entry holding nothing else is a fact
@@ -41,6 +45,29 @@ internal static class PublicProfileContent
             .Where(r => r.Visibility == ReviewVisibility.Public && r.HiddenAt == null);
 
     /// <summary>
+    /// Every custom list anybody but its owner may see: public, its owner's profile public, and not hidden
+    /// by an admin (spec §6, ADR 0117). The one predicate every public read of a list draws, in its query.
+    /// </summary>
+    /// <remarks>
+    /// Unlike <see cref="PublishedReviews"/>, the profile's gate is in it. A review is only ever read
+    /// through a profile that has already been found public; a list is also read by its own address, by
+    /// the sitemap and by the report endpoint, and each of those would otherwise have to remember the
+    /// owner. Drawn again under a profile that is already public, it costs a join and changes nothing.
+    /// </remarks>
+    public static IQueryable<CustomList> PublishedLists(ApplicationDbContext db) =>
+        db.CustomLists
+            .Where(l => l.Visibility == CustomListVisibility.Public
+                && l.HiddenAt == null
+                && l.User.ProfileVisibility == ProfileVisibility.Public);
+
+    /// <summary>
+    /// Every published list that holds a game: what the sitemap lists, and what puts a profile in it. A
+    /// list's own page and its owner's profile show an empty one; neither asks to have it indexed.
+    /// </summary>
+    public static IQueryable<CustomList> ListedLists(ApplicationDbContext db) =>
+        PublishedLists(db).Where(l => db.CustomListItems.Any(i => i.CustomListId == l.Id));
+
+    /// <summary>
     /// Every entry, of every account, that holds something a public profile shows. Scope it to one
     /// account with a further <c>Where</c> on <see cref="UserGameEntry.UserId"/>.
     /// </summary>
@@ -59,16 +86,19 @@ internal static class PublicProfileContent
 
     /// <summary>
     /// The profiles worth a place in a search index: public, named, and with something on them — an
-    /// entry from <see cref="ShownEntries"/>, or a favourite, which needs no entry (ADR 0029). A
-    /// wishlist alone is not enough: its size is all a profile shows of it.
+    /// entry from <see cref="ShownEntries"/>, a favourite, which needs no entry (ADR 0029), or a published
+    /// list that holds a game, which needs none either (spec §10.4). A wishlist alone is not enough: its
+    /// size is all a profile shows of it.
     /// </summary>
     public static IQueryable<ApplicationUser> ListedProfiles(ApplicationDbContext db)
     {
         var shown = ShownEntries(db);
+        var lists = ListedLists(db);
 
         return db.Users
             .Where(u => u.ProfileVisibility == ProfileVisibility.Public && u.UserName != null)
             .Where(u => shown.Any(e => e.UserId == u.Id)
-                || db.UserFavourites.Any(f => f.UserId == u.Id));
+                || db.UserFavourites.Any(f => f.UserId == u.Id)
+                || lists.Any(l => l.UserId == u.Id));
     }
 }
