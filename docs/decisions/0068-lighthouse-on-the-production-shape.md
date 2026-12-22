@@ -283,6 +283,8 @@ fails the audit; and Lighthouse 13 weighs accessibility's audits differently, so
 baselines rose a point, as `budgets.ts` records. Both are edits Dependabot cannot make, so an update to
 this tree is taken by a pull request that makes them, on Dependabot's branch or superseding it. Its
 security updates are now one group in `.github/dependabot.yml`, so the next such bump arrives once.
+Since 2026-12-22 an entry put out of use is a warning on the pull request that does it and a failure on
+`master` (0061 §2), so of the two edits only the baselines' still holds Dependabot's up.
 
 ### 10. axe in full, beside it
 
