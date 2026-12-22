@@ -197,7 +197,9 @@ from the next request.
 ### 10.2 The home page
 
 A section, "Lists from members", after Just out, in the part of the page both readers share. Six
-cards: the admin's featured lists first (§13), then the newest, one a member among those.
+cards: the admin's featured lists first (§13), then the newest, at most one a member among those. A
+curated list does not count towards that limit, since every one of them sits under the one admin's
+account: any number may be among the newest, and none takes the place of a list of the admin's own.
 
 It is fetched after hydration from an endpoint of its own that sends `no-store`, without the sign-in
 cookie, and is not part of `/api/home`: the home page is kept at the edge and `/api/home` in memory
@@ -244,8 +246,15 @@ Adding a game is not a withdrawal and sends nothing.
 own: the profile made private, the account renamed, the account deleted, and a change or an admin's
 clearing of whatever of the owner's the page shows beside the handle. The page names its owner, so
 it is stale the moment any of those is. That is one path a published list, where the profile's own
-path would have covered them all; with a cap of three it is at most three more, and each counts
-against the invalidator's daily limit. The admin's account has no cap, and its events are rare.
+path would have covered them all, and each path counts against the invalidator's daily limit.
+
+**One send names one list, or all of them.** The cap bounds the lists an account holds at once, not the
+addresses it can withdraw: a list deleted and made again has a new one, so a loop could spend the whole
+site's daily limit, and other members' withdrawals would then wait for the cache to run out. So where
+what an account sends together (0081) would name more than one list, it names `/list/*` once instead.
+Nothing is refused or dropped, and the cost is other lists' pages rendered again, which the edge keeps
+for only minutes. Limiting how often a list is published would not do: a deletion sends its path whether
+or not the list was ever public, for the reason a review's does (0058 §1).
 
 **The sweep at a task's start**, which sends `/u/*`, sends `/list/*` with it.
 
@@ -381,11 +390,13 @@ list, each in a code fence of its own, ready for the box.
 ## 16. The order of the build
 
 1. **The lists.** The tables, the policy, the owner's pages, the published page, the profile's
-   section, withdrawal, the sitemap, the export, reports and hiding.
+   section, withdrawal, the sitemap, the export, reports and hiding. The privacy policy and the terms
+   change with it, and their dates: both say that notes are shown to nobody and that a public profile
+   does not show lists, and name only reviews and profile details as what an admin can hide or clear.
 2. **Curated lists.** `IsCurated` and what it changes (§13.1), the admin's card that takes a
    block (§13.2), and the skill that writes one (§13.3).
 3. **Likes and discovery.** Likes, the browser, the home section with the featured picks, and the
-   game page's section.
+   game page's section. The privacy policy says what a like keeps and who can see it.
 
 The first and third reach players and carry the `changelog` label; the second is the admin's alone.
 The reasons that outlive the build go into a decision record with the first.
