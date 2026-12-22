@@ -1,6 +1,6 @@
 # Spec — Custom lists
 
-Status: **step one built, and step two but for its skill (§13.3)** (§16; ADRs [0117](../docs/decisions/0117-a-custom-list-is-its-owners-private-until-published-at-an-address-of-its-own.md)
+Status: **steps one and two built** (§16; ADRs [0117](../docs/decisions/0117-a-custom-list-is-its-owners-private-until-published-at-an-address-of-its-own.md)
 and [0118](../docs/decisions/0118-a-curated-list-names-the-site-and-no-public-answer-its-owner.md)); step three proposed. The shape was agreed on 2026-12-07.
 Relates to: ADR [0010](../docs/decisions/0010-monetization-model.md) (the free cap), ADR
 [0018](../docs/decisions/0018-append-only-status-event-log.md) (a list is not a status), ADR
