@@ -39,7 +39,8 @@ namespace MyVideoGameList.Server.Services;
 /// <b>Custom lists pass all three of their gates and hold a game</b> (ADR 0117): public, on a public
 /// profile, not hidden by an admin, and not empty, which is
 /// <see cref="PublicProfileContent.ListedLists"/>. The page marks an empty list <c>noindex</c> from its
-/// own total, which is the same test.
+/// own total, which is the same test. A curated list is among them whatever its owner's profile, and a line
+/// names a list and never its owner (spec §13).
 /// </para>
 /// </remarks>
 public class SitemapService(ApplicationDbContext db) : ISitemapService

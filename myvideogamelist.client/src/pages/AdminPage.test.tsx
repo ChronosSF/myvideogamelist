@@ -85,6 +85,7 @@ function fakeApi(initial: {
                 reviews: [], reviewsTotal: 0, profiles: [], profilesTotal: 0, hidden: [], hiddenTotal: 0,
             });
         }
+        if (url === '/api/admin/curated-lists' && method === 'GET') return Response.json([]);
         if (url === '/api/admin/calendar/events' && method === 'GET') return Response.json(events);
         if (url === '/api/admin/calendar/showcase-names' && method === 'GET') return Response.json(names);
         if (url === '/api/admin/coming-soon' && method === 'GET') {

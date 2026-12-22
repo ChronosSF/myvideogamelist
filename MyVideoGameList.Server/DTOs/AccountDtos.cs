@@ -292,6 +292,7 @@ public record FavouriteExportDto(int GameId, DateTimeOffset AddedAt, int? Positi
 /// is named by its name: the row's own id means nothing outside this database.
 /// </remarks>
 /// <param name="HiddenAt">When an admin hid it from everybody else, or null: done to the user's own words, so theirs to know.</param>
+/// <param name="IsCurated">Whether it is one of the site's own lists, which an admin's account holds (spec §13).</param>
 public record CustomListExportDto(
     string ListId,
     string Name,
@@ -301,7 +302,8 @@ public record CustomListExportDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? PublishedAt,
-    DateTimeOffset? HiddenAt);
+    DateTimeOffset? HiddenAt,
+    bool IsCurated);
 
 /// <summary>One game on one of the user's custom lists, with its note and its hand-order number.</summary>
 /// <param name="Position">

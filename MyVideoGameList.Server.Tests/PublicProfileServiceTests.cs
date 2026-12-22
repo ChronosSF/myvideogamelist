@@ -692,6 +692,7 @@ public class PublicProfileServiceTests
         string visibility = CustomListVisibility.Public,
         DateTimeOffset? publishedAt = null,
         DateTimeOffset? hiddenAt = null,
+        bool curated = false,
         params (int GameId, int? Position, string? Note)[] games)
     {
         var list = new CustomList
@@ -702,6 +703,7 @@ public class PublicProfileServiceTests
             Description = "For two.",
             Visibility = visibility,
             IsRanked = true,
+            IsCurated = curated,
             CreatedAt = Now,
             UpdatedAt = Now,
             PublishedAt = publishedAt ?? Now,
@@ -732,7 +734,7 @@ public class PublicProfileServiceTests
 
         Assert.NotNull(list);
         Assert.Equal(("Co-op worth finishing", "For two.", true), (list.Name, list.Description, list.IsRanked));
-        Assert.Equal((AlexId, "alex", "Alex"), (list.Owner.PublicId, list.Owner.UserName, list.Owner.DisplayName));
+        Assert.Equal((AlexId, "alex", "Alex"), (list.Owner!.PublicId, list.Owner!.UserName, list.Owner!.DisplayName));
         // Game 4 is past what the cache can describe: left out, still counted.
         Assert.Equal([(2, null), (1, "Second."), (3, "Unplaced.")], list.Games.Select(g => (g.Id, g.Note)));
         Assert.Equal(4, list.Total);
@@ -811,5 +813,37 @@ public class PublicProfileServiceTests
         db.SaveChanges();
 
         Assert.True((await NewService(db).GetProfileAsync(AlexId))!.Listed);
+    }
+
+    [Theory]
+    [InlineData(CustomListVisibility.Public, ProfileVisibility.Private, false, true)]
+    [InlineData(CustomListVisibility.Public, ProfileVisibility.Public, false, true)]
+    [InlineData(CustomListVisibility.Private, ProfileVisibility.Public, false, false)]
+    [InlineData(CustomListVisibility.Public, ProfileVisibility.Public, true, false)]
+    public async Task GetPublishedListAsync_ACuratedList_IsAskedForEveryGateButTheProfiles_AndNamesNobody(
+        string listVisibility, string profile, bool hidden, bool shown)
+    {
+        using var db = NewDb();
+        AddAccount(db, UserId, "alex", visibility: profile);
+        AddList(db, UserId, visibility: listVisibility, hiddenAt: hidden ? Now : null, curated: true);
+
+        var list = await NewService(db).GetPublishedListAsync(ListId);
+
+        Assert.Equal(shown, list is not null);
+        Assert.Null(list?.Owner);
+    }
+
+    [Fact]
+    public async Task ACuratedList_IsNotOnItsOwnersProfileNorCountedThereNorAReasonToListIt()
+    {
+        using var db = NewDb();
+        AddAccount(db, UserId, "alex");
+        AddList(db, UserId, curated: true, games: (1, null, null));
+        var service = NewService(db, IgdbKnowing(Game(1, "One")));
+
+        var profile = await service.GetProfileAsync(AlexId);
+
+        Assert.Equal((0, false), (profile!.Lists, profile.Listed));
+        Assert.Empty((await service.GetListsAsync(AlexId))!.Lists);
     }
 }

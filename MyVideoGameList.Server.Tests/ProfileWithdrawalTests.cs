@@ -1285,13 +1285,14 @@ public class ProfileWithdrawalTests
     // ---------------------------------------------------------------------------------------
 
     /// <summary>A list of the account's, stored directly: public and shown unless told otherwise.</summary>
-    private static void AddList(Site site, ApplicationUser owner, string listId, string visibility = CustomListVisibility.Public, bool hidden = false)
+    private static void AddList(Site site, ApplicationUser owner, string listId, string visibility = CustomListVisibility.Public, bool hidden = false, bool curated = false)
     {
         var db = site.Get<ApplicationDbContext>();
         db.CustomLists.Add(new CustomList
         {
             UserId = owner.Id, PublicId = listId, Name = "Co-op", Visibility = visibility,
             CreatedAt = Midday, UpdatedAt = Midday, PublishedAt = Midday, HiddenAt = hidden ? Midday : null,
+            IsCurated = curated,
         });
         db.SaveChanges();
     }
@@ -1377,12 +1378,74 @@ public class ProfileWithdrawalTests
         var bob = await site.AccountAsync("bob", ProfileVisibility.Private);
         var withdrawals = site.Get<ProfileWithdrawals>();
 
-        await withdrawals.ListWithdrawnAsync(alice.Id, "q9bdkhz2mx7c", ListWithdrawal.MadePrivate);
-        await withdrawals.ListWithdrawnAsync(bob.Id, "x7cq9bdkhz2m", ListWithdrawal.MadePrivate);
+        await withdrawals.ListWithdrawnAsync(ListOf(alice, "q9bdkhz2mx7c"), ListWithdrawal.MadePrivate);
+        await withdrawals.ListWithdrawnAsync(ListOf(bob, "x7cq9bdkhz2m"), ListWithdrawal.MadePrivate);
 
         // The profile's lists section shows the list too.
         AssertSent(edge, "list made private", "/list/q9bdkhz2mx7c*", ProfileOf(alice));
         Assert.False(Assert.Single(edge.Sent).AtOnce);
+    }
+
+    private static CustomList ListOf(ApplicationUser owner, string listId, bool curated = false) => new()
+    {
+        UserId = owner.Id, PublicId = listId, Name = "Co-op", Visibility = CustomListVisibility.Public, IsCurated = curated,
+    };
+
+    // A curated list names nobody, so nothing of its owner's makes it stale but the account going (spec §13.1)
+
+    [Theory]
+    [InlineData(ProfileVisibility.Private)]
+    [InlineData(ProfileVisibility.Public)]
+    public async Task ListWithdrawnAsync_ACuratedList_SendsItsPathAloneWhateverItsOwnersProfile(string profile)
+    {
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", profile);
+
+        await site.Get<ProfileWithdrawals>().ListWithdrawnAsync(ListOf(alice, "q9bdkhz2mx7c", curated: true), ListWithdrawal.Edited);
+
+        AssertSent(edge, "list edited", "/list/q9bdkhz2mx7c*");
+    }
+
+    [Fact]
+    public async Task UpdatePrivacy_PublicToPrivateWithACuratedList_LeavesItsPathOut()
+    {
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Public);
+        AddList(site, alice, "q9bdkhz2mx7c", curated: true);
+
+        await site.Controller(alice).UpdatePrivacy(new UpdateProfileVisibilityDto(ProfileVisibility.Private));
+
+        AssertSent(edge, "profile made private", ProfileOf(alice), Sitemaps, ListSitemaps);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_PrivateProfileWithACuratedList_StillSendsTheListsPathAndNothingOfTheProfiles()
+    {
+        // The list was on the internet although the profile was not; the private profile's own list was not.
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Private);
+        AddList(site, alice, "q9bdkhz2mx7c", curated: true);
+        AddList(site, alice, "x7cq9bdkhz2m");
+
+        await site.Controller(alice).DeleteAccount(new PasswordConfirmationDto(Password));
+
+        AssertSent(edge, "account deleted", "/list/q9bdkhz2mx7c*", ListSitemaps);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_PublicProfileWithACuratedList_SendsItBesideTheProfilesOwn()
+    {
+        var edge = new RecordingEdgeInvalidator();
+        using var site = new Site(edge);
+        var alice = await site.AccountAsync("alice", ProfileVisibility.Public);
+        AddList(site, alice, "q9bdkhz2mx7c", curated: true);
+
+        await site.Controller(alice).DeleteAccount(new PasswordConfirmationDto(Password));
+
+        AssertSent(edge, "account deleted", ProfileOf(alice), "/list/q9bdkhz2mx7c*", Sitemaps, ListSitemaps);
     }
 
     [Fact]

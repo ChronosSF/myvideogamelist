@@ -826,6 +826,10 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             .HasMaxLength(16)
             .HasDefaultValue(CustomListVisibility.Private);
 
+        // A default in the database because the revision still serving while the migration runs inserts lists
+        // without naming the column, and every one it makes is a member's.
+        lists.Property(l => l.IsCurated).HasDefaultValue(false);
+
         // The alternate key an item's composite foreign key points at. Uniqueness is already guaranteed by
         // Id alone; this exists only to be referenced, as the entry's does.
         lists.HasAlternateKey(l => new { l.Id, l.UserId });

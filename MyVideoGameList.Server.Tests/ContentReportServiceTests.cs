@@ -236,12 +236,14 @@ public class ContentReportServiceTests
     private const string ListId = "q9bdkhz2mx7c";
 
     private static int AddList(
-        ApplicationDbContext db, string userId, string visibility = CustomListVisibility.Public, DateTimeOffset? hiddenAt = null)
+        ApplicationDbContext db, string userId, string visibility = CustomListVisibility.Public, DateTimeOffset? hiddenAt = null,
+        bool curated = false)
     {
         var list = new CustomList
         {
             UserId = userId, PublicId = ListId, Name = "Co-op", Visibility = visibility,
             CreatedAt = Midday, UpdatedAt = Midday, PublishedAt = Midday, HiddenAt = hiddenAt,
+            IsCurated = curated,
         };
         db.CustomLists.Add(list);
         db.SaveChanges();
@@ -275,6 +277,18 @@ public class ContentReportServiceTests
         using var db = NewDb();
         AddAccount(db, Reader);
         AddList(db, AddAccount(db, "alex", profile), list, hidden ? Midday : null);
+
+        Assert.False(await NewService(db).ReportAsync("id-reader", ListReport("alex")));
+        Assert.Empty(db.ContentReports);
+    }
+
+    [Fact]
+    public async Task ReportAsync_ACuratedList_IsNotFoundEvenUnderItsOwnersId()
+    {
+        // The id its page does not carry must not be confirmed here either, whoever guesses it (spec §13).
+        using var db = NewDb();
+        AddAccount(db, Reader);
+        AddList(db, AddAccount(db, "alex"), curated: true);
 
         Assert.False(await NewService(db).ReportAsync("id-reader", ListReport("alex")));
         Assert.Empty(db.ContentReports);

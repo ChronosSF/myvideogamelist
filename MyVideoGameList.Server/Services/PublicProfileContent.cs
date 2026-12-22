@@ -53,16 +53,29 @@ internal static class PublicProfileContent
     /// through a profile that has already been found public; a list is also read by its own address, by
     /// the sitemap and by the report endpoint, and each of those would otherwise have to remember the
     /// owner. Drawn again under a profile that is already public, it costs a join and changes nothing.
+    /// <para>
+    /// <b>A curated list is not asked for its profile</b>: it names the site and not its owner (spec §13), so
+    /// the admin's profile can stay private. Whoever reads through this must therefore not answer with a
+    /// curated list's owner, and a read that is about an owner goes through <see cref="ProfileLists"/>.
+    /// </para>
     /// </remarks>
     public static IQueryable<CustomList> PublishedLists(ApplicationDbContext db) =>
         db.CustomLists
             .Where(l => l.Visibility == CustomListVisibility.Public
                 && l.HiddenAt == null
-                && l.User.ProfileVisibility == ProfileVisibility.Public);
+                && (l.IsCurated || l.User.ProfileVisibility == ProfileVisibility.Public));
 
     /// <summary>
-    /// Every published list that holds a game: what the sitemap lists, and what puts a profile in it. A
-    /// list's own page and its owner's profile show an empty one; neither asks to have it indexed.
+    /// The published lists that are their owner's to be known by: every one but the curated, whose owner no
+    /// public answer names. What a profile shows and counts, and what can be reported. Finding a curated list
+    /// through its owner, or its owner through a report of it, would say whose account the site's lists are.
+    /// </summary>
+    public static IQueryable<CustomList> ProfileLists(ApplicationDbContext db) =>
+        PublishedLists(db).Where(l => !l.IsCurated);
+
+    /// <summary>
+    /// Every published list that holds a game, the curated included: what the sitemap lists. A list's own
+    /// page and its owner's profile show an empty one; neither asks to have it indexed.
     /// </summary>
     public static IQueryable<CustomList> ListedLists(ApplicationDbContext db) =>
         PublishedLists(db).Where(l => db.CustomListItems.Any(i => i.CustomListId == l.Id));
@@ -87,13 +100,14 @@ internal static class PublicProfileContent
     /// <summary>
     /// The profiles worth a place in a search index: public, named, and with something on them — an
     /// entry from <see cref="ShownEntries"/>, a favourite, which needs no entry (ADR 0029), or a published
-    /// list that holds a game, which needs none either (spec §10.4). A wishlist alone is not enough: its
+    /// list that holds a game, which needs none either (spec §10.4). A curated list is not on the profile and
+    /// does not count. A wishlist alone is not enough: its
     /// size is all a profile shows of it.
     /// </summary>
     public static IQueryable<ApplicationUser> ListedProfiles(ApplicationDbContext db)
     {
         var shown = ShownEntries(db);
-        var lists = ListedLists(db);
+        var lists = ListedLists(db).Where(l => !l.IsCurated);
 
         return db.Users
             .Where(u => u.ProfileVisibility == ProfileVisibility.Public && u.UserName != null)

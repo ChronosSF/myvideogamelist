@@ -365,6 +365,16 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   alone (#346). A private profile, an id nobody holds and a segment that cannot be an id are the same
   404, before any redirect, so the endpoint cannot be used to ask whether an id has an account.
 
+- **A public custom list may have no owner, and nothing may say whose it is.** A curated list
+  (`CustomList.IsCurated`, "Curated by MyVideoGameList") sits under the admin's account and names only the site,
+  so `PublicProfileContent.PublishedLists`, the one predicate every public read of a list draws, does not ask
+  for its owner's profile. A read that answers with lists gives a curated one a null owner; a read *about* an
+  owner (a profile, its counts, a report) draws `ProfileLists` instead. An account with a private profile can
+  therefore have a page at the edge: never skip a withdrawal because the profile is private without asking
+  about its curated lists. **Only a current admin may write one**, so a new write to a list asks
+  `NotTheirsToWrite` in `CustomListService`; making it private and deleting it stay its owner's. See
+  `docs/decisions/0117-*` and `0118-*`.
+
 - **A page loads images only from the hosts its policy names, and an avatar's host is in two
   lists.** The document policy's `img-src` is `IMAGE_SOURCES` in `@/lib/securityHeaders`: this
   origin, IGDB's CDN and the avatar hosts. **An image from any other host does not load**, in

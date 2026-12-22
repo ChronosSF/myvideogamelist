@@ -1,8 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MyVideoGameList.Server.Data;
 using MyVideoGameList.Server.DTOs;
 using MyVideoGameList.Server.Models;
+using MyVideoGameList.Server.Security;
 using MyVideoGameList.Server.Services;
 using NSubstitute;
 
@@ -53,8 +55,16 @@ public class CustomListServiceTests
         ApplicationDbContext db,
         RecordingEdgeInvalidator? edge = null,
         IGameCacheService? cache = null,
-        TimeProvider? clock = null) =>
-        new(db, cache ?? CacheOf(), EdgeFakes.Withdrawals(db, edge), clock ?? new MovingClock(Now));
+        TimeProvider? clock = null,
+        bool admin = false) =>
+        new(db, cache ?? CacheOf(), EdgeFakes.Withdrawals(db, edge), Admins(admin ? [UserId] : []), clock ?? new MovingClock(Now));
+
+    private static AdminAccounts Admins(params string[] accountIds)
+    {
+        var options = Substitute.For<IOptionsMonitor<AdminOptions>>();
+        options.CurrentValue.Returns(new AdminOptions { AccountIds = accountIds });
+        return new AdminAccounts(options);
+    }
 
     private static NewCustomListDto New(string name = "Co-op worth finishing", int? gameId = null) =>
         new(name, null, IsRanked: false, gameId);
@@ -319,9 +329,9 @@ public class CustomListServiceTests
         await service.AddGameAsync(UserId, list.ListId, 5);
         Assert.Empty(edge.Sent);
 
-        Assert.True(await service.RemoveGameAsync(UserId, list.ListId, 5));
+        Assert.Equal(CustomListItemWrite.Done, await service.RemoveGameAsync(UserId, list.ListId, 5));
         Assert.Equal("list edited", Assert.Single(edge.Sent).Reason);
-        Assert.False(await service.RemoveGameAsync(UserId, list.ListId, 5));
+        Assert.Equal(CustomListItemWrite.NotFound, await service.RemoveGameAsync(UserId, list.ListId, 5));
     }
 
     [Fact]
@@ -333,15 +343,15 @@ public class CustomListServiceTests
         var list = await CreateAsync(service, gameId: 5);
         await service.UpdateAsync(UserId, list.ListId, Details(list, visibility: CustomListVisibility.Public));
 
-        Assert.True(await service.SetNoteAsync(UserId, list.ListId, 5, "  Best   with\ttwo "));
+        Assert.Equal(CustomListItemWrite.Done, await service.SetNoteAsync(UserId, list.ListId, 5, "  Best   with\ttwo "));
         Assert.Equal("Best with two", (await db.CustomListItems.SingleAsync()).Note);
         Assert.Empty(edge.Sent);
 
-        Assert.True(await service.SetNoteAsync(UserId, list.ListId, 5, ""));
+        Assert.Equal(CustomListItemWrite.Done, await service.SetNoteAsync(UserId, list.ListId, 5, ""));
         Assert.Null((await db.CustomListItems.AsNoTracking().SingleAsync()).Note);
         Assert.Equal("list edited", Assert.Single(edge.Sent).Reason);
 
-        Assert.False(await service.SetNoteAsync(UserId, list.ListId, 6, "Not on it"));
+        Assert.Equal(CustomListItemWrite.NotFound, await service.SetNoteAsync(UserId, list.ListId, 6, "Not on it"));
     }
 
     [Fact]
@@ -379,10 +389,10 @@ public class CustomListServiceTests
 
         // A stale tab's order, for a game taken off since: nothing moves, so nothing was updated.
         clock.Now = Now.AddDays(1);
-        Assert.True(await service.SetPositionsAsync(UserId, list.ListId, [new PositionDto(2, 1024)]));
+        Assert.Equal(CustomListItemWrite.Done, await service.SetPositionsAsync(UserId, list.ListId, [new PositionDto(2, 1024)]));
         Assert.Equal(Now, (await db.CustomLists.AsNoTracking().SingleAsync()).UpdatedAt);
 
-        Assert.True(await service.SetPositionsAsync(UserId, list.ListId, [new PositionDto(1, 1024)]));
+        Assert.Equal(CustomListItemWrite.Done, await service.SetPositionsAsync(UserId, list.ListId, [new PositionDto(1, 1024)]));
         Assert.Equal(Now.AddDays(1), (await db.CustomLists.AsNoTracking().SingleAsync()).UpdatedAt);
     }
 
@@ -416,6 +426,184 @@ public class CustomListServiceTests
 
         Assert.Empty(await db.UserGameEvents.ToListAsync());
         Assert.Empty(await db.UserGameEntries.ToListAsync());
+    }
+
+    // ---------------------------------------------------------------- a curated one, from a block
+
+    private const string Block = "name: Short games\ndescription: For a weekend.\nranked: yes\n# Nine\n9 | Four hours.\n# Two\n2";
+
+    [Fact]
+    public async Task CreateCuratedAsync_AGoodBlock_MakesAPrivateCuratedListInTheLinesOrder()
+    {
+        using var db = NewDb();
+        var service = NewService(db, cache: CacheOf(Game(9), Game(2)));
+
+        var result = await service.CreateCuratedAsync(UserId, Block, cap: null);
+
+        Assert.Empty(result.Problems);
+        Assert.Equal([9, 2], result.List!.GameIds);
+        var list = Assert.Single(await db.CustomLists.ToListAsync());
+        Assert.Equal(
+            ("Short games", "For a weekend.", true, true, CustomListVisibility.Private, (DateTimeOffset?)null),
+            (list.Name, list.Description, list.IsRanked, list.IsCurated, list.Visibility, list.PublishedAt));
+        // As the page reads it, by the positions: the ids alone would put 2 first.
+        var items = await CustomListService.InListOrder(db.CustomListItems).ToListAsync();
+        Assert.Equal([(9, 1024, "Four hours."), (2, 2048, null)], items.Select(i => (i.GameId, i.Position!.Value, i.Note)));
+    }
+
+    [Fact]
+    public async Task CreateCuratedAsync_AnyProblem_NamesThemAllByLineAndMakesNothing()
+    {
+        using var db = NewDb();
+        // IGDB said it has no game 9, which leaves a tombstone, and did not answer about 2, which leaves nothing.
+        db.CachedGames.Add(new CachedGame { GameId = 9, Payload = null, RefreshedAt = Now });
+        db.SaveChanges();
+        var service = NewService(db, cache: CacheOf(Game(5)));
+
+        var result = await service.CreateCuratedAsync(UserId, "name: Short games\n9\n2\nwhat\n5\n5", cap: null);
+
+        Assert.Null(result.List);
+        Assert.Collection(result.Problems,
+            p => Assert.Contains("no “ranked:” line", p),
+            p => Assert.Equal("Line 2: IGDB has no game with the id 9.", p),
+            p => Assert.StartsWith("Line 3: The id 2 could not be checked", p),
+            p => Assert.StartsWith("Line 4: This is not", p),
+            p => Assert.Equal("Line 6: The game 5 is already on line 5.", p));
+        Assert.Empty(db.CustomLists);
+        Assert.Empty(db.CustomListItems);
+    }
+
+    [Fact]
+    public async Task CreateCuratedAsync_HoldsAnAccountToItsCap_WhichAnAdminHasNoneOf()
+    {
+        using var db = NewDb();
+        var service = NewService(db, cache: CacheOf(Game(9), Game(2)));
+        for (var i = 0; i < CustomListPolicy.MaxListsPerAccount; i++) await CreateAsync(service, $"List {i}");
+
+        Assert.Contains("as many as an account can hold",
+            Assert.Single((await service.CreateCuratedAsync(UserId, Block, CustomListPolicy.CapFor(isAdmin: false))).Problems));
+        Assert.NotNull((await service.CreateCuratedAsync(UserId, Block, CustomListPolicy.CapFor(isAdmin: true))).List);
+    }
+
+    // ---------------------------------------------------------------- who may write one (spec §13.1)
+
+    /// <summary>A curated list of the owner's, published, with game 1 on it and a note beside it.</summary>
+    private static async Task<OwnCustomListDto> PublishedCuratedAsync(ApplicationDbContext db)
+    {
+        var admin = NewService(db, cache: CacheOf(Game(1)), admin: true);
+        var made = (await admin.CreateCuratedAsync(UserId, "name: Short games\ndescription: For two.\nranked: no\n1 | Four hours.", cap: null)).List!;
+        return (await admin.UpdateAsync(UserId, made.ListId, Details(made, visibility: CustomListVisibility.Public))).List!;
+    }
+
+    [Fact]
+    public async Task ACuratedList_HeldByAnAccountNoLongerAnAdmin_TakesNoneOfItsWrites()
+    {
+        using var db = NewDb();
+        var list = await PublishedCuratedAsync(db);
+        var before = await db.CustomLists.AsNoTracking().SingleAsync();
+        var edge = new RecordingEdgeInvalidator();
+        var service = NewService(db, edge);
+
+        foreach (var details in new[]
+        {
+            Details(list, name: "Mine now"),
+            Details(list, description: "Mine now."),
+            Details(list) with { IsRanked = true },
+        })
+        {
+            Assert.True((await service.UpdateAsync(UserId, list.ListId, details)).AdminsOnly);
+        }
+
+        Assert.True((await service.AddGameAsync(UserId, list.ListId, 2)).AdminsOnly);
+        Assert.Equal(CustomListItemWrite.AdminsOnly, await service.RemoveGameAsync(UserId, list.ListId, 1));
+        Assert.Equal(CustomListItemWrite.AdminsOnly, await service.SetNoteAsync(UserId, list.ListId, 1, "Mine now."));
+        Assert.Equal(CustomListItemWrite.AdminsOnly, await service.SetPositionsAsync(UserId, list.ListId, [new PositionDto(1, 7)]));
+
+        db.ChangeTracker.Clear();
+        var after = await db.CustomLists.SingleAsync();
+        Assert.Equal(
+            (before.Name, before.Description, before.IsRanked, before.Visibility, before.UpdatedAt),
+            (after.Name, after.Description, after.IsRanked, after.Visibility, after.UpdatedAt));
+        var item = Assert.Single(await db.CustomListItems.ToListAsync());
+        Assert.Equal((1, "Four hours.", 1024), (item.GameId, item.Note, item.Position!.Value));
+        Assert.Empty(edge.Sent);
+    }
+
+    [Fact]
+    public async Task ACuratedList_HeldByAnAccountNoLongerAnAdmin_IsStillMadePrivateAndThenNotPublic()
+    {
+        using var db = NewDb();
+        var list = await PublishedCuratedAsync(db);
+        var edge = new RecordingEdgeInvalidator();
+        var service = NewService(db, edge);
+
+        // With other words beside it, as a tab holding an old name would send: the withdrawal is taken, and only it.
+        var hidden = await service.UpdateAsync(
+            UserId, list.ListId, Details(list, name: "Mine now", visibility: CustomListVisibility.Private));
+
+        Assert.Equal((CustomListVisibility.Private, "Short games"), (hidden.List!.Visibility, hidden.List.Name));
+        Assert.Equal("list made private", Assert.Single(edge.Sent).Reason);
+        // Asked again, there is nothing left to take back and nothing to refuse.
+        Assert.NotNull((await service.UpdateAsync(UserId, list.ListId, Details(hidden.List))).List);
+        // Words on a private one are still a write, and so is publishing it.
+        Assert.True((await service.UpdateAsync(UserId, list.ListId, Details(hidden.List, name: "Mine now"))).AdminsOnly);
+        Assert.True((await service.UpdateAsync(
+            UserId, list.ListId, Details(hidden.List, visibility: CustomListVisibility.Public))).AdminsOnly);
+        Assert.Equal(CustomListVisibility.Private, (await db.CustomLists.AsNoTracking().SingleAsync()).Visibility);
+    }
+
+    [Fact]
+    public async Task ACuratedList_HeldByAnAccountNoLongerAnAdmin_IsStillDeleted()
+    {
+        using var db = NewDb();
+        var list = await PublishedCuratedAsync(db);
+        var edge = new RecordingEdgeInvalidator();
+
+        Assert.True(await NewService(db, edge).DeleteAsync(UserId, list.ListId));
+
+        Assert.Empty(db.CustomLists);
+        Assert.Equal([$"/list/{list.ListId}*"], Assert.Single(edge.Sent).Paths);
+    }
+
+    [Fact]
+    public async Task ACuratedList_HeldByAnAdmin_TakesEveryWrite()
+    {
+        using var db = NewDb();
+        var list = await PublishedCuratedAsync(db);
+        var service = NewService(db, admin: true);
+
+        Assert.Equal("Shorter games", (await service.UpdateAsync(UserId, list.ListId, Details(list, name: "Shorter games"))).List!.Name);
+        Assert.NotNull((await service.AddGameAsync(UserId, list.ListId, 2)).Item);
+        Assert.Equal(CustomListItemWrite.Done, await service.SetNoteAsync(UserId, list.ListId, 2, "Two."));
+        Assert.Equal(CustomListItemWrite.Done, await service.SetPositionsAsync(UserId, list.ListId, [new PositionDto(2, 1)]));
+        Assert.Equal(CustomListItemWrite.Done, await service.RemoveGameAsync(UserId, list.ListId, 1));
+    }
+
+    [Fact]
+    public async Task GetCuratedAsync_NamesEveryCuratedListWhoeverHoldsIt_AndNoMembersList()
+    {
+        using var db = NewDb();
+        var clock = new MovingClock(Now);
+        var service = NewService(db, cache: CacheOf(Game(9), Game(2)), clock: clock);
+        await CreateAsync(service, "A member's own");
+        var first = (await service.CreateCuratedAsync(OtherUserId, Block, cap: null)).List!;
+        clock.Now = Now.AddDays(1);
+        var second = (await service.CreateCuratedAsync(UserId, Block.Replace("Short", "Long"), cap: null)).List!;
+
+        Assert.Equal(
+            [
+                new CuratedListDto(second.ListId, "Long games", CustomListVisibility.Private, false, 2, "alex"),
+                new CuratedListDto(first.ListId, "Short games", CustomListVisibility.Private, false, 2, "sam"),
+            ],
+            await service.GetCuratedAsync());
+    }
+
+    [Fact]
+    public async Task AMembersList_IsNeverCurated()
+    {
+        using var db = NewDb();
+
+        Assert.False((await CreateAsync(NewService(db))).IsCurated);
     }
 }
 

@@ -135,7 +135,7 @@ export function everyMessageIn(body: unknown, fallback: string): string {
 }
 
 /** The sentences of a `ValidationProblemDetails`' `errors`, every field's in turn, or none. */
-function sentencesIn(errors: unknown): string[] {
+export function sentencesIn(errors: unknown): string[] {
     if (typeof errors !== 'object' || errors === null || Array.isArray(errors)) return [];
 
     return Object.values(errors as Record<string, unknown>)

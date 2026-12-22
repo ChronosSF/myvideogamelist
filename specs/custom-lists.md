@@ -1,7 +1,7 @@
 # Spec — Custom lists
 
-Status: **step one built** (§16; ADR [0117](../docs/decisions/0117-a-custom-list-is-its-owners-private-until-published-at-an-address-of-its-own.md));
-steps two and three proposed. The shape was agreed on 2026-12-07.
+Status: **steps one and two built** (§16; ADRs [0117](../docs/decisions/0117-a-custom-list-is-its-owners-private-until-published-at-an-address-of-its-own.md)
+and [0118](../docs/decisions/0118-a-curated-list-names-the-site-and-no-public-answer-its-owner.md)); step three proposed. The shape was agreed on 2026-12-07.
 Relates to: ADR [0010](../docs/decisions/0010-monetization-model.md) (the free cap), ADR
 [0018](../docs/decisions/0018-append-only-status-event-log.md) (a list is not a status), ADR
 [0024](../docs/decisions/0024-the-ownership-contract.md) (the ownership contract), ADR
@@ -41,7 +41,7 @@ library: "games everyone should play" may hold games its author never logged.
 | A browser | Members' lists are found on a page of their own, not only through their owners (§10.1) |
 | The home page | A section of members' lists, newest first, with the admin's picks ahead (§10.2) |
 | The game page | A game's page names the lists it is on, most liked first (§10.3) |
-| Curated lists | The admin seeds the feature with lists of their own, made from pasted lines on the admin page (§13) |
+| Curated lists | The admin seeds the feature with lists made from one pasted block on the admin page, which a skill prepares. They are marked curated and carry the site's name, never a handle (§13, amended 2026-12-22) |
 | The address | A published list has a short address of its own, `/list/{listId}/{name}`, not one under its owner's profile (§7, §11) |
 
 ## 3. The data
@@ -51,7 +51,7 @@ are amended here, and the plan is amended with the build.
 
 | Table | Columns | Notes |
 |---|---|---|
-| `CustomLists` | `Id`, `UserId`, `PublicId`, `Name`, `Description`, `Visibility`, `IsRanked`, `CreatedAt`, `UpdatedAt`, `PublishedAt`, `HiddenAt` | `PublicId` replaces the plan's `Slug` (§7). `Visibility` is `private` or `public`, default `private`, check-constrained as `Reviews.Visibility` is. An alternate key on `(Id, UserId)` for the items' foreign key |
+| `CustomLists` | `Id`, `UserId`, `PublicId`, `Name`, `Description`, `Visibility`, `IsRanked`, `CreatedAt`, `UpdatedAt`, `PublishedAt`, `HiddenAt`, `IsCurated` | `PublicId` replaces the plan's `Slug` (§7). `Visibility` is `private` or `public`, default `private`, check-constrained as `Reviews.Visibility` is. `IsCurated` is false for every member's list (§13). An alternate key on `(Id, UserId)` for the items' foreign key |
 | `CustomListItems` | `CustomListId`, `UserId`, `GameId`, `Position`, `Note`, `AddedAt` | Key `(CustomListId, GameId)`: a game is on a list once. Carries its own `UserId` and reaches its list by `(CustomListId, UserId)`, as every child of a user-owned row does (0024, 0025). An index on `GameId`, for §10.3 |
 | `CustomListLikes` | `UserId`, `CustomListId`, `CreatedAt` | The **liker's** row, as a report is the reporter's: it cascades from the liker's account and from the list |
 | `FeaturedLists` | `CustomListId`, `FeaturedAt` | Reference data, as `ComingSoonPicks` is: no `UserId`, written only by the admin page, cascading from the list |
@@ -112,6 +112,10 @@ works and a shared link that answers 404.
 means everywhere in §10, and it is immutable so that a cursor can be built on it (0028 §7): making a
 list private and public again does not move it to the front. A public list always has it, which
 `CK_CustomLists_Published` holds.
+
+**A curated list is the one exception to the second gate** (§13). It names the site and not its
+owner, so its owner's profile is not asked about: it is shown when it is `public` and not hidden.
+The exception is a clause of the same predicate, never a second one.
 
 ## 7. Addresses and pages
 
@@ -232,6 +236,9 @@ the favourites are. `PublicProfileContent.ListedProfiles` counts a published lis
 so a profile whose only public content is a list is in the sitemap and is not `noindex`: a public
 figure counts what the page shows (#346).
 
+A curated list is not on its owner's profile and does not count there: the page would say whose
+account the site's lists sit under (§13).
+
 ## 11. Withdrawal and the cache
 
 The published page is kept at the edge as a profile is, so what leaves a list has to leave the edge.
@@ -281,32 +288,114 @@ A published list's page carries the Report button. A report of a list is a third
 
 An admin **hides** a reported list (`HiddenAt`), shows it again, or dismisses its reports, each by the
 list's public id. The moderation card shows a reported list's name, description and every note. A first
-hide needs an open report, as a review's does. A hidden list is §6's third gate: gone from its page
+hide of a member's list needs an open report, as a review's does; a curated one's does not (§13.1). A hidden list is §6's third gate: gone from its page
 and from every surface in §10, and still its owner's to edit or delete. An admin never changes a
 member's words (0076).
 
+A curated list's page has no Report button. Its words are the site's, and the support address is
+where a reader says one is wrong. The endpoint refuses a report of one as it refuses one nobody can see,
+its owner's public id given or not, so that no answer says whose account it is under.
+
 ## 13. Curated lists
 
-The feature opens with lists already in it. They are **ordinary lists that the admin's account
-owns**: the same tables, the same page, the same gates, the admin's handle on them, and the admin's
-profile public for them to show. There is no second kind of list.
+The feature opens with lists already in it, and they are prepared by an agent: a skill researches a
+list and hands the admin one block of text, and the admin page takes that block as it is.
 
-Making one by hand is thirty searches, so the admin page gains a card:
+### 13.1 What a curated list is
 
-- **A list from lines.** A name, a description, whether it is ranked, and a box of lines, one game
-  each: an IGDB id, and optionally a note after it. Every id is looked up through
-  `IGameCacheService`; a line whose game cannot be found is named back by its number and nothing is
-  created. Otherwise the list is created **private**, under the admin's own account, in the lines'
-  order, and the card links to its editor. The admin reads it there and publishes it as any member
-  would.
-- **Featured.** The admin names lists to lead the home section, their own or any member's, by a
-  list's address. A featured list still has to pass §6: one its owner withdraws is simply not shown.
+A row in the same tables, owned by the admin's account, with `IsCurated` set. Every list needs an
+owner for §14's contract, so there is no list without one. The mark changes five things and nothing
+else:
 
-This keeps 0042's rule. The card writes the admin's own lists and a table of reference data, and no
-other member's row.
+- **The byline.** The page and every card say "Curated by MyVideoGameList" where a member's list
+  names its owner, with no link to a profile. No public read of a curated list carries its owner's
+  handle, public id, display name or picture: the answer has no owner at all, and that is how a page knows.
+  The admin still finds an Edit link on the page, because the list is among their own.
+- **The gate.** §6's second gate is not asked, so the admin's own profile can stay private.
+- **The profile.** It is not listed on its owner's profile and does not count towards that profile
+  being listed (§10.4).
+- **Reports.** Its page has no Report button (§12), and an admin hides it, or shows it again, with no
+  report of it.
+- **Writing it.** Only an admin of today may write one: its name, description, ranking, games, notes and
+  order, and making it public. Owning it is not enough, because what it says is said in the site's name.
+  Two writes stay its owner's whatever their standing, making it private and deleting it, since a
+  withdrawal is never refused (0081). Making it private changes nothing else sent with it.
+
+Only the admin's card sets the mark, at creation, and nothing clears it. What a reader sees is a fact
+about the list, not about who is the admin today: a curated list stays one, and stays published, if the
+admin's parameter later names another account. Who may write it does turn on that. The account that held
+it is refused from its next write, with a 403 whose sentence its editor shows, and the editor says so
+before anything is typed and draws the games to look at only. The next admin does not come to own the
+list, so they cannot edit it either: they hide it from the card, whoever's account it is under. The
+admin's own personal lists are ordinary ones under their handle, and no admin writes a member's.
+
+The owner's events of §11 do not concern a curated list, whose page shows nothing of its owner,
+except the account's deletion, which takes the lists with it as it takes any, and sends their paths
+even under a private profile. The list's own events send its page's path alone, whatever the profile is.
+
+### 13.2 The block
+
+One box on the admin page, and one paste fills it. The block is the whole list:
+
+```
+name: Short games for a long weekend
+description: Ten games you can finish between Friday night and Sunday.
+ranked: no
+
+# The first game's title
+1001 | Four hours, and the last one stays with you.
+# The second game's title
+1002
+```
+
+- The head is `name:`, `description:` and `ranked:` (`yes` or `no`), each once, in any order.
+  `description:` may be left out; a block without either of the others is refused.
+- After the head, one game a line: an IGDB id, and optionally ` | ` and a note.
+- A line that starts with `#` and an empty line say nothing. The skill writes each game's title on
+  a `#` line above it, so the block can be read before it is pasted.
+- The limits are the lists' own (§4): they are checked by the lists' policy, never restated.
+
+The ids above are made up, to show the shape. A description from the block is one line; its line
+breaks, if it wants any, are added in the editor.
+
+**All of it or none.** Every id is looked up through `IGameCacheService`. A line that cannot be
+read, an id IGDB does not know, a game named twice or a limit passed is named back by its line
+number, every one of them at once, and nothing is created. An id that could not be checked, because
+IGDB did not answer, is said to be that and not to be wrong. Line numbers count every line of the paste,
+and a block with no games is refused. Otherwise the list is created
+**private** and curated, in the lines' order, and the card links to its editor, where the admin
+sees the covers and titles and publishes it as any member would. The block is a new list every
+time: it never edits one.
+
+**The lists so far.** Under the box, the card names every curated list, whichever account it sits under
+and says which, the newest first, each linked to its page while it has one, with Hide or Show again. A
+hide is a withdrawal like any admin's: it is sent at once, and the list stays its holder's to read, make
+private or delete. Curated lists are left out of the moderation card's hidden lists, so that each is hidden
+and shown in one place.
+
+**Featured** is a second card and belongs to step three: the admin names lists to lead the home
+section, curated or any member's, by a list's address. A featured list still has to pass §6.
+
+This keeps 0042's rule. The cards write the admin's own lists and a table of reference data, and no
+other member's row but the hide of a curated list, whose words are the site's.
 
 An admin's account has no cap. That is one function in the lists' policy, as `LookPolicy.CanChoose`
 is for looks, and a paywall later replaces it and nothing else.
+
+### 13.3 The skill
+
+`.claude/skills/curated-list`, beside `calendar-events` and in its shape: it researches and
+reports, and the admin pastes. Asked for a theme, or for several, it answers with one block a
+list, each in a code fence of its own, ready for the box.
+
+- **An id goes into a block only once it was seen in a live response in that session**, with its
+  title, from the site's public search. Never from memory.
+- **IGDB holds a row per release**, so of several rows with one title it takes the one most people
+  track, as the import's matcher does (0040), and says so where it had to choose.
+- **The words are its own.** A name, a description and the notes written for the list, inside the
+  limits, in the site's voice. Nothing copied from a store page or a review.
+- **Before trusting the format it re-reads the card's parser**, and where they differ the code wins.
+- It changes no file, signs in nowhere and creates nothing: publishing stays the admin's act.
 
 ## 14. Ownership
 
@@ -337,7 +426,8 @@ is for looks, and a paywall later replaces it and nothing else.
 
 1. **The lists.** The tables, the policy, the owner's pages, the published page, the profile's
    section, withdrawal, the sitemap, the export, reports and hiding.
-2. **Curated lists.** The admin's card for a list from lines, and no cap for an admin.
+2. **Curated lists.** `IsCurated` and what it changes (§13.1), the admin's card that takes a
+   block (§13.2), and the skill that writes one (§13.3).
 3. **Likes and discovery.** Likes, the browser, the home section with the featured picks, and the
    game page's section.
 
@@ -348,14 +438,10 @@ The reasons that outlive the build go into a decision record with the first.
 
 - **The three tabs' labels** on `/lists`. "By status", "Your own" and "From members" are the
   working ones; step one uses the first two.
-- **Whose handle the curated lists carry.** The admin's own account, or an account made for the
-  site. Deployed, the admin is one id in one parameter, so a site account that is not the admin
-  would have the cap and no card.
 - **The home section before there is a moderation rhythm.** Featured and newest from the first day,
   or featured only until then.
 - **Whether adding a game checks the id.** The wishlist and the favourites do not, and skip an id
   IGDB does not know when they render. The admin's lines must, since they are typed. Step one took the
   working answer: a member's add does not check it.
 - **Later, and not in this build:** `friends` as a third visibility (#120); a share card (#139);
-  structured data for a list; a list restored by the import; a skill that researches a curated list
-  and hands the admin its lines, as `calendar-events` does for the calendar.
+  structured data for a list; a list restored by the import.

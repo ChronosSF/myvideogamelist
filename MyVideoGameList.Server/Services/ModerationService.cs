@@ -133,10 +133,13 @@ public class ModerationService(
         return (items, total);
     }
 
-    /// <summary>The hidden custom lists, the one hidden last first.</summary>
+    /// <summary>
+    /// The members' hidden custom lists, the one hidden last first. The site's own are the Curated lists card's,
+    /// which hides and shows them, so that each is in one place.
+    /// </summary>
     private async Task<(List<HiddenListDto>, int)> HiddenListsAsync(CancellationToken cancellationToken)
     {
-        var hidden = db.CustomLists.AsNoTracking().Where(l => l.HiddenAt != null);
+        var hidden = db.CustomLists.AsNoTracking().Where(l => l.HiddenAt != null && !l.IsCurated);
         var total = await hidden.CountAsync(cancellationToken);
         if (total == 0) return ([], 0);
 
@@ -420,7 +423,9 @@ public class ModerationService(
             var hiding = list.HiddenAt is null;
 
             // From a report, as a review's hide is (ADR 0076 §3): a list nobody has an open report of is not hidden.
-            if (hiding && reports.Count == 0) return false;
+            // That rule keeps an admin off a member's words until a reader asks. A curated list's words are the
+            // site's and nobody can report one, so an admin hides it when they see fit (ADR 0118 §7).
+            if (hiding && reports.Count == 0 && !list.IsCurated) return false;
 
             if (hiding) list.HiddenAt = clock.GetUtcNow();
             db.ContentReports.RemoveRange(reports);
@@ -438,7 +443,7 @@ public class ModerationService(
             }
 
             // Whatever it was when this read it, as a review's hide: its owner can publish it in between.
-            if (hiding) await withdrawals.ListWithdrawnAsync(list.UserId, list.PublicId, ListWithdrawal.Hidden);
+            if (hiding) await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Hidden);
 
             return true;
         }

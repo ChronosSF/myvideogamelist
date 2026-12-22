@@ -188,14 +188,25 @@ public sealed class ProfileWithdrawals(
         Send(userId, atOnce: true, "profile renamed",
             [Profile(publicId), .. ListPaths(await PublishedListsAsync(userId)), ProfileSitemaps, ListSitemaps]);
 
-    /// <summary>An account whose profile was public, deleted. Sent at once.</summary>
+    /// <summary>
+    /// An account deleted that the edge can hold something of: a public profile, or a list somebody could see.
+    /// Sent at once, and nothing for an account with neither.
+    /// </summary>
+    /// <param name="publicId">Its profile's public id if that profile was public, or null.</param>
     /// <param name="listIds">
-    /// The lists it had published, read by <see cref="PublishedListsAsync"/> before the delete, since the delete
-    /// takes them with it (ADR 0117).
+    /// The lists of its that were shown, read by <see cref="ShownListsAsync"/> before the delete, since the
+    /// delete takes them with it (ADR 0117). An account with a private profile can have some: curated ones
+    /// (spec §13).
     /// </param>
-    public void AccountDeleted(string userId, string publicId, IReadOnlyCollection<string> listIds) =>
+    public void AccountDeleted(string userId, string? publicId, IReadOnlyCollection<string> listIds)
+    {
+        if (publicId is null && listIds.Count == 0) return;
+
         Send(userId, atOnce: true, "account deleted",
-            [Profile(publicId), .. ListPaths(listIds), ProfileSitemaps, ListSitemaps]);
+            publicId is null
+                ? [.. ListPaths(listIds), ListSitemaps]
+                : [Profile(publicId), .. ListPaths(listIds), ProfileSitemaps, ListSitemaps]);
+    }
 
     /// <summary>
     /// A public profile's display name, avatar or bio rewritten or cleared: what its owner wrote
@@ -222,19 +233,32 @@ public sealed class ProfileWithdrawals(
             [Profile(publicId), .. await ListPathsIfAsync(userId, besideHandle)]);
 
     /// <summary>
-    /// The lists an account has published now, by their public ids: public and not hidden, whatever the
-    /// profile is, since an owner's event can be the profile going private. One made private or hidden sent
-    /// its own path when it was. Read without the request's token, for the reason
+    /// The lists that name this account and that it has published now, by their public ids: public and not
+    /// hidden, whatever the profile is, since an owner's event can be the profile going private. One made
+    /// private or hidden sent its own path when it was. Not the curated, whose pages show nothing of their
+    /// owner, so no event of the owner's but the deletion makes one stale (spec §13.1). Read without the request's token, for the reason
     /// <see cref="ProfileChangedAsync"/> gives, and never failing: a lookup that fails costs the lists'
     /// pages their window at the edge, and is logged.
     /// </summary>
-    public async Task<IReadOnlyCollection<string>> PublishedListsAsync(string userId)
+    public Task<IReadOnlyCollection<string>> PublishedListsAsync(string userId) =>
+        ListIdsAsync(userId, db.CustomLists
+            .Where(l => l.Visibility == CustomListVisibility.Public && l.HiddenAt == null && !l.IsCurated));
+
+    /// <summary>
+    /// Every list of an account's that anybody can see now, the curated included: what its deletion takes from
+    /// the edge. The predicate every public read draws, so a private profile's own lists are not among them
+    /// and its curated ones are. Never failing, as <see cref="PublishedListsAsync"/>.
+    /// </summary>
+    public Task<IReadOnlyCollection<string>> ShownListsAsync(string userId) =>
+        ListIdsAsync(userId, PublicProfileContent.PublishedLists(db));
+
+    private async Task<IReadOnlyCollection<string>> ListIdsAsync(string userId, IQueryable<CustomList> lists)
     {
         try
         {
-            return await db.CustomLists
+            return await lists
                 .AsNoTracking()
-                .Where(l => l.UserId == userId && l.Visibility == CustomListVisibility.Public && l.HiddenAt == null)
+                .Where(l => l.UserId == userId)
                 .Select(l => l.PublicId)
                 .ToListAsync(CancellationToken.None);
         }
@@ -277,7 +301,8 @@ public sealed class ProfileWithdrawals(
     /// A custom list made private, renamed, edited or deleted by its owner, or hidden by an admin. Invalidates
     /// the list's own page, <see cref="List"/>, and its owner's profile, whose lists section shows its name,
     /// description and first covers, if that profile is public now: a list on a private profile serves nothing
-    /// to withdraw, and the profile going private sent every list's path.
+    /// to withdraw, and the profile going private sent every list's path. A curated list is shown whatever its
+    /// owner's profile is and is not on it, so it sends its own page alone, always (spec §13).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -290,7 +315,7 @@ public sealed class ProfileWithdrawals(
     /// publishing and withdrawing one can be repeated freely, as a review's can.
     /// </para>
     /// </remarks>
-    public async Task ListWithdrawnAsync(string userId, string listId, ListWithdrawal withdrawal)
+    public async Task ListWithdrawnAsync(CustomList list, ListWithdrawal withdrawal)
     {
         var reason = withdrawal switch
         {
@@ -301,8 +326,12 @@ public sealed class ProfileWithdrawals(
             _ => "list deleted",
         };
 
-        if (await OwnerIsPublicAsync(userId, reason) is { } publicId)
-            Send(userId, atOnce: withdrawal == ListWithdrawal.Hidden, reason, List(listId), Profile(publicId));
+        var atOnce = withdrawal == ListWithdrawal.Hidden;
+
+        if (list.IsCurated)
+            Send(list.UserId, atOnce, reason, List(list.PublicId));
+        else if (await OwnerIsPublicAsync(list.UserId, reason) is { } publicId)
+            Send(list.UserId, atOnce, reason, List(list.PublicId), Profile(publicId));
     }
 
     /// <summary>

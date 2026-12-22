@@ -9,7 +9,7 @@ import type { OwnList } from '@/types/customList';
 function list(listId: string, name: string, gameIds: number[] = [], visibility: OwnList['visibility'] = 'private'): OwnList {
     return {
         listId, name, description: null, visibility, isRanked: false, createdAt: '2026-12-07T12:00:00Z',
-        updatedAt: '2026-12-07T12:00:00Z', publishedAt: null, hidden: false, gameIds,
+        updatedAt: '2026-12-07T12:00:00Z', publishedAt: null, hidden: false, isCurated: false, gameIds,
     };
 }
 

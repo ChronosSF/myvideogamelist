@@ -1,9 +1,11 @@
 import { useAuth } from '@/hooks/useAuth';
 import { useAdminStats } from '@/hooks/useAdminStats';
 import { useCalendarAdmin } from '@/hooks/useCalendarAdmin';
+import { useCuratedListsAdmin } from '@/hooks/useCuratedListsAdmin';
 import { useModerationAdmin } from '@/hooks/useModerationAdmin';
 import { AdminStatsCard } from '@/components/AdminStatsCard';
 import { ComingSoonPicksCard } from '@/components/ComingSoonPicksCard';
+import { CuratedListCard } from '@/components/CuratedListCard';
 import { CuratedEventsCard } from '@/components/CuratedEventsCard';
 import { LoadingState } from '@/components/LoadingState';
 import { ModerationCard } from '@/components/ModerationCard';
@@ -64,7 +66,8 @@ function AdminSkeleton({ label }: { label: string }) {
 
 /**
  * The admin page. It shows what members do, counted (ADR 0051), and edits the release calendar's
- * curated events and showcase names (spec §7) and the home page's Coming soon picks (ADR 0071). The one
+ * curated events and showcase names (spec §7) and the home page's Coming soon picks (ADR 0071), and it makes
+ * the site's own lists from a pasted block and hides or shows them (ADR 0118). The one
  * part that touches a member's own words is the reports: on a reader's report it hides a review or clears a
  * name, picture or bio, and nothing else of a member's (ADR 0076).
  *
@@ -80,7 +83,8 @@ export function AdminPage() {
     const stats = useAdminStats(admin?.id ?? null);
     const curation = useCalendarAdmin(admin?.id ?? null);
     const moderation = useModerationAdmin(admin?.id ?? null);
-    const refusal = [curation, stats, moderation]
+    const curated = useCuratedListsAdmin(admin?.id ?? null);
+    const refusal = [curation, stats, moderation, curated]
         .find(resource => resource.error !== null && resource.errorIsPermanent)?.error ?? null;
 
     let calendar: React.ReactNode;
@@ -141,6 +145,7 @@ export function AdminPage() {
                     <ModerationCard moderation={moderation} />
                 </div>
                 <div className="mt-6">{calendar}</div>
+                <div className="mt-14"><CuratedListCard curated={curated} /></div>
             </>
         );
     }
@@ -151,7 +156,7 @@ export function AdminPage() {
             <PageHeader
                 title="Admin"
                 width="4xl"
-                description="What members do, counted; what readers reported; and the release calendar's hand-kept dates and the showcases it shows from IGDB."
+                description="What members do, counted; what readers reported; the release calendar's hand-kept dates and the showcases it shows from IGDB; and the site's own lists."
             />
             <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">{body}</div>
         </div>

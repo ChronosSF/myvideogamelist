@@ -48,7 +48,8 @@ public interface IModerationService
 
     /// <summary>Hides a custom list from every reader but its owner and answers its reports (ADR 0117).</summary>
     /// <returns>
-    /// False when there is no such list, or it is not hidden and nobody has an open report of it, as for a review.
+    /// False when there is no such list, or it is a member's, not hidden, and nobody has an open report of it, as
+    /// for a review. One of the site's own needs no report (spec §13.1).
     /// </returns>
     Task<bool> HideListAsync(string listId, CancellationToken cancellationToken = default);
 

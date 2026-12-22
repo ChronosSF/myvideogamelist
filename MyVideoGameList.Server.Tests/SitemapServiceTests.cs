@@ -209,18 +209,34 @@ public class SitemapServiceTests
 
     private static void AddList(
         ApplicationDbContext db, string userId, string publicId, string name, string visibility = CustomListVisibility.Public,
-        bool hidden = false, params int[] gameIds)
+        bool hidden = false, bool curated = false, params int[] gameIds)
     {
         var list = new CustomList
         {
             UserId = userId, PublicId = publicId, Name = name, Visibility = visibility,
             CreatedAt = Now, UpdatedAt = Now, PublishedAt = Now, HiddenAt = hidden ? Now : null,
+            IsCurated = curated,
         };
         db.CustomLists.Add(list);
         db.SaveChanges();
         foreach (var gameId in gameIds)
             db.CustomListItems.Add(new CustomListItem { CustomListId = list.Id, UserId = userId, GameId = gameId, AddedAt = Now });
         db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task ACuratedListOnAPrivateProfile_IsInTheListsAndPutsNoProfileInTheProfiles()
+    {
+        using var db = NewDb();
+        AddAccount(db, "user-1", "AliceInChains", ProfileVisibility.Private);
+        AddAccount(db, "user-2", "Bob", ProfileVisibility.Public);
+        AddList(db, "user-1", "q9bdkhz2mx7c", "Short games", curated: true, gameIds: 1);
+        // Its owner's profile is public and shows nothing, so the list must not be what lists it.
+        AddList(db, "user-2", "x7cq9bdkhz2m", "Long games", curated: true, gameIds: 1);
+        var sitemap = new SitemapService(db);
+
+        Assert.Equal(["q9bdkhz2mx7c", "x7cq9bdkhz2m"], (await sitemap.GetListsAsync(1)).Select(l => l.ListId));
+        Assert.Empty(await sitemap.GetProfilesAsync(1));
     }
 
     [Fact]

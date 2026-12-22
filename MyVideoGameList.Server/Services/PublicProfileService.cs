@@ -64,8 +64,8 @@ public class PublicProfileService(
             .AsNoTracking()
             .CountAsync(f => f.UserId == user.Id, cancellationToken);
 
-        // Nor about custom lists: the published ones, by the predicate every public read of a list draws.
-        var lists = await PublicProfileContent.PublishedLists(db)
+        // Nor about custom lists: the published ones the page shows, so none of the site's own (spec §13).
+        var lists = await PublicProfileContent.ProfileLists(db)
             .AsNoTracking()
             .CountAsync(l => l.UserId == user.Id, cancellationToken);
 
@@ -208,8 +208,8 @@ public class PublicProfileService(
         if (user is null) return null;
 
         // Scoped on the list's own UserId, in the predicate, and through the one predicate every public read
-        // of a list draws (spec §6). Newest published first; the id breaks a tie, as the browser's cursor will.
-        var lists = await PublicProfileContent.PublishedLists(db)
+        // of a list draws (spec §6), less the curated, which name nobody (§13). Newest published first; the id breaks a tie, as the browser's cursor will.
+        var lists = await PublicProfileContent.ProfileLists(db)
             .AsNoTracking()
             .Where(l => l.UserId == user.Id)
             .OrderByDescending(l => l.PublishedAt)
@@ -278,7 +278,10 @@ public class PublicProfileService(
                 l.IsRanked,
                 l.PublishedAt,
                 l.UpdatedAt,
-                Owner = new PublicCustomListOwnerDto(l.User.PublicId, l.User.UserName!, l.User.DisplayName, l.User.AvatarUrl),
+                // Decided in the query, so that a curated list's owner is never even read (spec §13).
+                Owner = l.IsCurated
+                    ? null
+                    : new PublicCustomListOwnerDto(l.User.PublicId, l.User.UserName!, l.User.DisplayName, l.User.AvatarUrl),
             })
             .FirstOrDefaultAsync(cancellationToken);
 
