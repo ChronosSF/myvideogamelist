@@ -106,7 +106,7 @@ describe('CuratedListCard', () => {
         drawn();
 
         const rows = within(await screen.findByRole('list', { name: 'Curated lists' })).getAllByRole('listitem');
-        expect(within(rows[0]).getByRole('link', { name: 'Short games' })).toHaveAttribute('href', '/list/q9bdkhz2mx7c/short-games');
+        expect(within(rows[0]).getByRole('link', { name: 'See Short games’s page' })).toHaveAttribute('href', '/list/q9bdkhz2mx7c/short-games');
         expect(rows[1]).toHaveTextContent('Private · 1 game · under @former');
         expect(rows[2]).toHaveTextContent('Hidden · 3 games');
         expect(within(rows[1]).queryByRole('link')).not.toBeInTheDocument();
@@ -128,7 +128,7 @@ describe('CuratedListCard', () => {
         expect(reload).toHaveBeenCalledOnce();
 
         await userEvent.click(show);
-        expect(await screen.findByRole('link', { name: 'Short games' })).toBeInTheDocument();
+        expect(await screen.findByRole('link', { name: 'See Short games’s page' })).toBeInTheDocument();
         expect(api.callsTo('DELETE', path)).toHaveLength(1);
     });
 

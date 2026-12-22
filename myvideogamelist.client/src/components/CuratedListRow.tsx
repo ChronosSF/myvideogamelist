@@ -11,8 +11,8 @@ interface CuratedListRowProps {
 }
 
 /**
- * One of the site's own lists on the admin page's card: its name, linked to its page while it has one, how it
- * stands, whose account it sits under, and the way to take it down or put it back.
+ * One of the site's own lists on the admin page's card: its name, how it stands, whose account it sits under,
+ * a link to its page while it has one, and the way to take it down or put it back.
  */
 export function CuratedListRow({ list, onSetHidden }: CuratedListRowProps) {
     const [saving, setSaving] = useState(false);
@@ -31,12 +31,11 @@ export function CuratedListRow({ list, onSetHidden }: CuratedListRowProps) {
         <li>
             <div className="admin-row">
                 <div>
-                    <p className="admin-row-name" dir="auto">
-                        {shown ? <Link to={customListPath(list)}>{list.name}</Link> : list.name}
-                    </p>
+                    <p className="admin-row-name" dir="auto">{list.name}</p>
                     <p className="admin-row-meta">
                         {list.hidden ? 'Hidden' : list.visibility === 'public' ? 'Public' : 'Private'}
                         {` · ${formatCountOf(list.games, 'game', 'games')} · under @${list.userName}`}
+                        {shown && <>{' · '}<Link to={customListPath(list)} aria-label={`See ${list.name}’s page`}>See its page</Link></>}
                     </p>
                 </div>
                 <button
