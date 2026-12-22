@@ -18,7 +18,7 @@ import { useReorder } from '@/hooks/useReorder';
 import { PRIVATE_NO_STORE } from '@/lib/cache';
 import { formatCountOf } from '@/lib/format';
 import { NOINDEX } from '@/lib/seo';
-import { type CustomListVisibility, type ListDetails, MAX_GAMES_PER_LIST, type OwnList } from '@/types/customList';
+import { CURATED_BY, type CustomListVisibility, type ListDetails, MAX_GAMES_PER_LIST, type OwnList } from '@/types/customList';
 
 /** A heroicon's path: a padlock, for a page that needs somebody signed in. */
 const LOCK_ICON = 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z';
@@ -127,6 +127,7 @@ export function OwnListPage() {
                     <p className="mt-2 type-meta text-sm text-fg-faint">
                         {formatCountOf(list.gameIds.length, 'game', 'games')}
                         {list.isRanked && ' · Ranked'}
+                        {list.isCurated && ` · ${CURATED_BY}`}
                     </p>
 
                     <ListEditorSection title="About it">

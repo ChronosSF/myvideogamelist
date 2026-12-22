@@ -438,7 +438,7 @@ public class ModerationService(
             }
 
             // Whatever it was when this read it, as a review's hide: its owner can publish it in between.
-            if (hiding) await withdrawals.ListWithdrawnAsync(list.UserId, list.PublicId, ListWithdrawal.Hidden);
+            if (hiding) await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Hidden);
 
             return true;
         }

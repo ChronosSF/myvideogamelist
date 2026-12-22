@@ -496,6 +496,11 @@ namespace MyVideoGameList.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("HiddenAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IsCurated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsRanked")
                         .HasColumnType("boolean");
 

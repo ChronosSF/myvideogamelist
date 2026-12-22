@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { GameCover } from '@/components/GameCover';
 import { ReportButton } from '@/components/ReportButton';
 import { AuthContext } from '@/contexts/AuthContext';
+import { CustomListsContext } from '@/contexts/CustomListsContext';
 import { RATE_LIMITED, isRateLimited } from '@/lib/api';
 import { CACHE_NOT_FOUND, CACHE_PROFILE, PRIVATE_NO_STORE } from '@/lib/cache';
 import { customListPath, listSlug, ownListPath } from '@/lib/customListPath';
@@ -18,7 +19,7 @@ import { type SiteConfig, NOINDEX, pageMeta, redirectResponse, siteConfig } from
 import { formatDate } from '@/lib/stats';
 import { isUpstreamFailure } from '@/lib/trace';
 import { loaderFetch, upstreamFailure } from '@/lib/trace.server';
-import type { PublicList } from '@/types/customList';
+import { CURATED_BY, type PublicList } from '@/types/customList';
 import type { Route } from './+types/CustomListPage';
 
 /** A heroicon's path: a list of lines, for a list that is not there or has nothing on it. */
@@ -59,11 +60,14 @@ export function meta({ loaderData, error }: Route.MetaArgs) {
     }
 
     const { list, site } = loaderData;
-    const title = `${list.name}, a list by ${list.owner.userName} - MyVideoGameList`;
+    const { owner } = list;
+    const title = owner === null
+        ? `${list.name} - ${CURATED_BY}`
+        : `${list.name}, a list by ${owner.userName} - MyVideoGameList`;
     // Cut by characters, as the address is, never through a letter outside the basic plane.
     const description = list.description !== null
         ? Array.from(list.description.replace(/\s+/g, ' ')).slice(0, 200).join('')
-        : `${formatCountOf(list.total, 'game', 'games')} chosen by ${list.owner.userName} on MyVideoGameList.`;
+        : `${formatCountOf(list.total, 'game', 'games')} chosen by ${owner === null ? 'MyVideoGameList' : `${owner.userName} on MyVideoGameList`}.`;
 
     // A list with nothing on it is not worth a place in an index, and the sitemap leaves it out by the same
     // test, its total, so the two cannot disagree (ADR 0036 §4).
@@ -127,6 +131,9 @@ export async function loader({ params, context }: Route.LoaderArgs) {
  * numbered when it is ranked, each with what its owner said beside it. Everything here is the same for every
  * reader, so it can be kept at the edge; the owner's "Edit" link appears after hydration, once auth answers,
  * and only the owner sees it move. Every word is a text node, never markup.
+ *
+ * One of the site's own lists comes with no owner (spec §13): the page says the site curated it, links to no
+ * profile and has no Report button, since the words are the site's.
  */
 export function CustomListPage({ loaderData }: Route.ComponentProps) {
     const { list } = loaderData;
@@ -134,18 +141,28 @@ export function CustomListPage({ loaderData }: Route.ComponentProps) {
     // Read without the hook that insists on its provider, as the Report button reads it, so the page draws
     // anywhere a list can be drawn; a missing provider reads as nobody signed in.
     const user = useContext(AuthContext)?.user ?? null;
-    const own = user !== null && user.publicId === owner.publicId;
+    const ownLists = useContext(CustomListsContext);
+    // A curated list says nothing of whose account it is under, so the admin is known by holding it.
+    const own = owner === null
+        ? ownLists?.listFor(list.listId) !== undefined
+        : user !== null && user.publicId === owner.publicId;
     const address = customListPath(list);
 
     return (
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14 pb-16">
-            <p className="type-kicker text-fg-faint">A list by</p>
-            <Link to={profilePath(owner)} className="mt-2 inline-flex items-center gap-2 text-fg-soft hover:underline-quiet">
-                <Avatar userName={owner.userName} avatarUrl={owner.avatarUrl} className="w-7 h-7 text-sm" />
-                {owner.displayName ? (
-                    <span><bdi>{owner.displayName}</bdi> <span className="type-meta text-fg-faint">@{owner.userName}</span></span>
-                ) : <span>@{owner.userName}</span>}
-            </Link>
+            {owner === null ? (
+                <p className="type-kicker text-fg-faint">{CURATED_BY}</p>
+            ) : (
+                <>
+                    <p className="type-kicker text-fg-faint">A list by</p>
+                    <Link to={profilePath(owner)} className="mt-2 inline-flex items-center gap-2 text-fg-soft hover:underline-quiet">
+                        <Avatar userName={owner.userName} avatarUrl={owner.avatarUrl} className="w-7 h-7 text-sm" />
+                        {owner.displayName ? (
+                            <span><bdi>{owner.displayName}</bdi> <span className="type-meta text-fg-faint">@{owner.userName}</span></span>
+                        ) : <span>@{owner.userName}</span>}
+                    </Link>
+                </>
+            )}
 
             <h1 className="mt-4 type-display text-4xl sm:text-5xl text-fg-strong text-balance" dir="auto">{list.name}</h1>
             {list.description !== null && (
@@ -161,7 +178,9 @@ export function CustomListPage({ loaderData }: Route.ComponentProps) {
                 <CopyLinkButton path={address} label={`Copy the link to ${list.name}`} />
                 {own && <Link to={ownListPath(list.listId)} className="btn-outline px-3 py-1.5 text-sm">Edit</Link>}
                 {/* For the words its owner wrote on it: its name, its description and its notes (ADR 0076). */}
-                <ReportButton target={{ publicId: owner.publicId, listId: list.listId }} subject={`the list “${list.name}”`} label={`Report the list ${list.name}`} />
+                {owner !== null && (
+                    <ReportButton target={{ publicId: owner.publicId, listId: list.listId }} subject={`the list “${list.name}”`} label={`Report the list ${list.name}`} />
+                )}
             </div>
 
             <section className="rule-heavy pt-2 mt-10">
@@ -170,7 +189,9 @@ export function CustomListPage({ loaderData }: Route.ComponentProps) {
                         icon={LIST_ICON}
                         size="section"
                         message="Nothing on this list yet."
-                        detail={`Once ${owner.userName} puts games on it, they show here in the order they choose.`}
+                        detail={owner === null
+                            ? 'Once we put games on it, they show here.'
+                            : `Once ${owner.userName} puts games on it, they show here in the order they choose.`}
                     />
                 ) : (
                     <ol className="divide-y divide-line">

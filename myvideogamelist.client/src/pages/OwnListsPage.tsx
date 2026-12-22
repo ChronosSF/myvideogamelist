@@ -10,7 +10,7 @@ import { customListPath, ownListPath } from '@/lib/customListPath';
 import { formatCountOf } from '@/lib/format';
 import { PRIVATE_NO_STORE } from '@/lib/cache';
 import { NOINDEX } from '@/lib/seo';
-import { LIST_NAME_MAX, type OwnList } from '@/types/customList';
+import { CURATED_BY, LIST_NAME_MAX, type OwnList } from '@/types/customList';
 
 /** A heroicon's path: a padlock, for a page that needs somebody signed in. */
 const LOCK_ICON = 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z';
@@ -32,9 +32,10 @@ export function meta() {
 
 /** Who can see a list, in a word or two, as its row says it. */
 function visibilityWords(list: OwnList, profilePublic: boolean): string {
+    // One of the site's own lists is shown whatever its owner's profile is (spec §13).
     if (list.hidden) return 'Hidden by an admin';
     if (list.visibility === 'private') return 'Private';
-    return profilePublic ? 'Public' : 'Public, once your profile is';
+    return profilePublic || list.isCurated ? 'Public' : 'Public, once your profile is';
 }
 
 /** The form that makes a list, at the foot of the page or as the empty page's one action. */
@@ -136,8 +137,9 @@ export function OwnListsPage() {
                                     {' · '}
                                     {visibilityWords(list, profilePublic)}
                                     {list.isRanked && ' · Ranked'}
+                                    {list.isCurated && ` · ${CURATED_BY}`}
                                 </span>
-                                {list.visibility === 'public' && !list.hidden && profilePublic && (
+                                {list.visibility === 'public' && !list.hidden && (profilePublic || list.isCurated) && (
                                     <Link to={customListPath(list)} className="text-link text-sm">See it as others do</Link>
                                 )}
                             </li>

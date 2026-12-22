@@ -417,6 +417,71 @@ public class CustomListServiceTests
         Assert.Empty(await db.UserGameEvents.ToListAsync());
         Assert.Empty(await db.UserGameEntries.ToListAsync());
     }
+
+    // ---------------------------------------------------------------- a curated one, from a block
+
+    private const string Block = "name: Short games\ndescription: For a weekend.\nranked: yes\n# Nine\n9 | Four hours.\n# Two\n2";
+
+    [Fact]
+    public async Task CreateCuratedAsync_AGoodBlock_MakesAPrivateCuratedListInTheLinesOrder()
+    {
+        using var db = NewDb();
+        var service = NewService(db, cache: CacheOf(Game(9), Game(2)));
+
+        var result = await service.CreateCuratedAsync(UserId, Block, cap: null);
+
+        Assert.Empty(result.Problems);
+        Assert.Equal([9, 2], result.List!.GameIds);
+        var list = Assert.Single(await db.CustomLists.ToListAsync());
+        Assert.Equal(
+            ("Short games", "For a weekend.", true, true, CustomListVisibility.Private, (DateTimeOffset?)null),
+            (list.Name, list.Description, list.IsRanked, list.IsCurated, list.Visibility, list.PublishedAt));
+        // As the page reads it, by the positions: the ids alone would put 2 first.
+        var items = await CustomListService.InListOrder(db.CustomListItems).ToListAsync();
+        Assert.Equal([(9, 1024, "Four hours."), (2, 2048, null)], items.Select(i => (i.GameId, i.Position!.Value, i.Note)));
+    }
+
+    [Fact]
+    public async Task CreateCuratedAsync_AnyProblem_NamesThemAllByLineAndMakesNothing()
+    {
+        using var db = NewDb();
+        // IGDB said it has no game 9, which leaves a tombstone, and did not answer about 2, which leaves nothing.
+        db.CachedGames.Add(new CachedGame { GameId = 9, Payload = null, RefreshedAt = Now });
+        db.SaveChanges();
+        var service = NewService(db, cache: CacheOf(Game(5)));
+
+        var result = await service.CreateCuratedAsync(UserId, "name: Short games\n9\n2\nwhat\n5\n5", cap: null);
+
+        Assert.Null(result.List);
+        Assert.Collection(result.Problems,
+            p => Assert.Contains("no “ranked:” line", p),
+            p => Assert.Equal("Line 2: IGDB has no game with the id 9.", p),
+            p => Assert.StartsWith("Line 3: The id 2 could not be checked", p),
+            p => Assert.StartsWith("Line 4: This is not", p),
+            p => Assert.Equal("Line 6: The game 5 is already on line 5.", p));
+        Assert.Empty(db.CustomLists);
+        Assert.Empty(db.CustomListItems);
+    }
+
+    [Fact]
+    public async Task CreateCuratedAsync_HoldsAnAccountToItsCap_WhichAnAdminHasNoneOf()
+    {
+        using var db = NewDb();
+        var service = NewService(db, cache: CacheOf(Game(9), Game(2)));
+        for (var i = 0; i < CustomListPolicy.MaxListsPerAccount; i++) await CreateAsync(service, $"List {i}");
+
+        Assert.Contains("as many as an account can hold",
+            Assert.Single((await service.CreateCuratedAsync(UserId, Block, CustomListPolicy.CapFor(isAdmin: false))).Problems));
+        Assert.NotNull((await service.CreateCuratedAsync(UserId, Block, CustomListPolicy.CapFor(isAdmin: true))).List);
+    }
+
+    [Fact]
+    public async Task AMembersList_IsNeverCurated()
+    {
+        using var db = NewDb();
+
+        Assert.False((await CreateAsync(NewService(db))).IsCurated);
+    }
 }
 
 /// <summary>What a list's words may be (spec §4), on the policy and through the DTOs' attributes.</summary>

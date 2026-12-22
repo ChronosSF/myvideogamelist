@@ -6,7 +6,7 @@ import type { GameDto, GameRefDto } from '@/types/game';
  * any number of these.
  */
 
-/** Who can see a list. Private by default; public shows it only where its owner's profile is public too. */
+/** Who can see a list. Private by default; public shows it only where its owner's profile is public too, or it is curated. */
 export type CustomListVisibility = 'public' | 'private';
 
 /** `CustomListPolicy.NameMaxLength`. */
@@ -40,6 +40,8 @@ export interface OwnList {
     hidden: boolean;
     /** Every game on it in its order, including any the game cache cannot describe. */
     gameIds: number[];
+    /** One of the site's own, which an admin's account holds: it names the site, and no profile shows it (spec §13). */
+    isCurated: boolean;
 }
 
 /** `GET /api/custom-lists`: the reader's lists, oldest first, and how many they may have, or null for no cap. */
@@ -47,6 +49,9 @@ export interface OwnLists {
     lists: OwnList[];
     cap: number | null;
 }
+
+/** What a curated list's page says where a member's names its owner (spec §13). */
+export const CURATED_BY = 'Curated by MyVideoGameList';
 
 /** One game on the reader's list, as the editor draws it. */
 export interface OwnListItem {
@@ -104,7 +109,8 @@ export interface PublicList {
     isRanked: boolean;
     publishedAt: string;
     updatedAt: string;
-    owner: PublicListOwner;
+    /** Who made it, or null for one of the site's own, "Curated by MyVideoGameList" (spec §13). */
+    owner: PublicListOwner | null;
     /** How many games are on it, any the cache cannot describe included. Zero makes the page `noindex`. */
     total: number;
     games: PublicListGame[];

@@ -12,7 +12,7 @@ namespace MyVideoGameList.Server.Services;
 /// <para>
 /// <b>Only what a reader can see can be reported</b>, decided by the same predicates the public reads use:
 /// a public profile, and on it a review marked public and not hidden, or a list that passes
-/// <see cref="PublicProfileContent.PublishedLists"/> (ADR 0117). Anything else is the same "no",
+/// <see cref="PublicProfileContent.ProfileLists"/> (ADR 0117), which a curated one does not. Anything else is the same "no",
 /// so the endpoint cannot be used to ask whether an id has an account (ADR 0027 §7). The profile is named
 /// by its public id, as every public read names it, never by a handle (ADR 0096).
 /// </para>
@@ -46,9 +46,10 @@ public class ContentReportService(
         if (input.ListId is { } listPublicId)
         {
             // All three of a list's gates, by the one predicate every public read of a list draws: a list a
-            // reader could not have read is not one they can report.
+            // reader could not have read is not one they can report. Nor is a curated one: its words are the
+            // site's, and an answer of its own here would say whose account it sits under (spec §12, §13).
             listId = PublicIdPolicy.IsWellFormed(listPublicId)
-                ? await PublicProfileContent.PublishedLists(db)
+                ? await PublicProfileContent.ProfileLists(db)
                     .AsNoTracking()
                     .Where(l => l.UserId == subjectId && l.PublicId == listPublicId)
                     .Select(l => (int?)l.Id)

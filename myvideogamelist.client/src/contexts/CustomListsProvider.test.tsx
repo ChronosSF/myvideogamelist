@@ -25,6 +25,7 @@ function list(overrides: Partial<OwnList> = {}): OwnList {
         publishedAt: null,
         hidden: false,
         gameIds: [],
+        isCurated: false,
         ...overrides,
     };
 }

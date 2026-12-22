@@ -69,7 +69,8 @@
 }
 
 .admin-field input,
-.admin-field select {
+.admin-field select,
+.admin-field textarea {
     width: 100%;
     padding: 0.4375rem 0.75rem;
     background: var(--color-page);
@@ -83,13 +84,15 @@
 }
 
 .admin-field input:focus,
-.admin-field select:focus {
+.admin-field select:focus,
+.admin-field textarea:focus {
     border-color: var(--color-focus);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus) 20%, transparent);
 }
 
 .admin-field input[aria-invalid='true'],
-.admin-field select[aria-invalid='true'] {
+.admin-field select[aria-invalid='true'],
+.admin-field textarea[aria-invalid='true'] {
     border-color: var(--color-danger-400);
 }
 

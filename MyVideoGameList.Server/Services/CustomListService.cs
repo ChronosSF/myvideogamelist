@@ -109,13 +109,8 @@ public class CustomListService(
         if (CustomListPolicy.DescriptionProblem(input.Description) is { } descriptionProblem)
             return CustomListWriteResult.Refused(nameof(NewCustomListDto.Description), descriptionProblem);
 
-        if (cap is int most
-            && await db.CustomLists.CountAsync(l => l.UserId == userId, cancellationToken) >= most)
-        {
-            return CustomListWriteResult.Refused(
-                nameof(NewCustomListDto.Name),
-                $"You have {most} lists, which is as many as an account can hold. Delete one to make room for another.");
-        }
+        if (await CapProblemAsync(userId, cap, cancellationToken) is { } capProblem)
+            return CustomListWriteResult.Refused(nameof(NewCustomListDto.Name), capProblem);
 
         var now = clock.GetUtcNow();
         var list = new CustomList
@@ -142,6 +137,102 @@ public class CustomListService(
 
         return CustomListWriteResult.Saved(Summary(list, input.GameId is int added ? [added] : []));
     }
+
+    /// <remarks>
+    /// <para>
+    /// Every problem at once and nothing made while there is one (spec §13.2): what the block says of itself,
+    /// from <see cref="CuratedListBlock"/>, and then what IGDB says of its ids, whatever the first found, so
+    /// that one paste is enough to learn everything that is wrong with it.
+    /// </para>
+    /// <para>
+    /// <b>The cache never says that IGDB did not answer</b>: a game it could not ask about is absent from its
+    /// answer exactly as one that does not exist is. The row tells them apart. IGDB having no such game leaves
+    /// a tombstone, a row with no payload (ADR 0035), and a failure leaves none, so an id with no tombstone is
+    /// reported as not checked rather than as wrong.
+    /// </para>
+    /// <para>
+    /// The list and its games are one save, and so one transaction. Every item is given its position, because
+    /// they all join at one moment and would otherwise be ordered by their ids.
+    /// </para>
+    /// </remarks>
+    public async Task<CuratedListResult> CreateCuratedAsync(
+        string userId, string text, int? cap, CancellationToken cancellationToken = default)
+    {
+        var block = CuratedListBlock.Parse(text);
+        var problems = block.Problems.ToList();
+
+        // A block past the most games a list holds is refused already; the bound here is on what IGDB is asked.
+        var asked = block.Games.Take(CustomListPolicy.MaxGames).ToList();
+        problems.AddRange(await UnknownGamesAsync(asked, cancellationToken));
+        if (await CapProblemAsync(userId, cap, cancellationToken) is { } capProblem) problems.Add(new(null, capProblem));
+
+        if (problems.Count > 0)
+        {
+            // What has no line of its own is about the block as a whole, and comes first.
+            return CuratedListResult.Refused(problems.OrderBy(p => p.Line ?? 0).Select(p => p.Sentence).ToList());
+        }
+
+        var now = clock.GetUtcNow();
+        var list = new CustomList
+        {
+            UserId = userId,
+            PublicId = await FreePublicIdAsync(cancellationToken),
+            Name = CustomListPolicy.NormaliseName(block.Name)!,
+            Description = CustomListPolicy.NormaliseDescription(block.Description),
+            Visibility = CustomListVisibility.Private,
+            IsRanked = block.IsRanked,
+            IsCurated = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.CustomLists.Add(list);
+        db.CustomListItems.AddRange(block.Games.Select((game, index) => new CustomListItem
+        {
+            UserId = userId,
+            List = list,
+            GameId = game.GameId,
+            Note = CustomListPolicy.NormaliseNote(game.Note),
+            Position = (index + 1) * HandOrder.Step,
+            AddedAt = now,
+        }));
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        return CuratedListResult.Made(Summary(list, block.Games.Select(g => g.GameId).ToList()));
+    }
+
+    /// <summary>The block's games that cannot go on a list: those IGDB does not have, and those it could not be asked about.</summary>
+    private async Task<List<CuratedListProblem>> UnknownGamesAsync(
+        IReadOnlyList<CuratedListGame> games, CancellationToken cancellationToken)
+    {
+        if (games.Count == 0) return [];
+
+        var known = (await gameCache.GetGamesAsync(games.Select(g => g.GameId).ToList(), cancellationToken))
+            .Select(g => g.Id)
+            .ToHashSet();
+        var missing = games.Where(g => !known.Contains(g.GameId)).ToList();
+        if (missing.Count == 0) return [];
+
+        var missingIds = missing.Select(g => g.GameId).ToList();
+        var tombstones = (await db.CachedGames
+                .AsNoTracking()
+                .Where(g => missingIds.Contains(g.GameId) && g.Payload == null)
+                .Select(g => g.GameId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        return missing
+            .Select(g => new CuratedListProblem(g.Line, tombstones.Contains(g.GameId)
+                ? $"IGDB has no game with the id {g.GameId}."
+                : $"The id {g.GameId} could not be checked, because IGDB did not answer. Try again in a moment."))
+            .ToList();
+    }
+
+    /// <summary>Why this account can have no more lists, or null when it can.</summary>
+    private async Task<string?> CapProblemAsync(string userId, int? cap, CancellationToken cancellationToken) =>
+        cap is int most && await db.CustomLists.CountAsync(l => l.UserId == userId, cancellationToken) >= most
+            ? $"You have {most} lists, which is as many as an account can hold. Delete one to make room for another."
+            : null;
 
     public async Task<CustomListWriteResult> UpdateAsync(
         string userId, string listId, CustomListDetailsDto input, CancellationToken cancellationToken = default)
@@ -188,11 +279,11 @@ public class CustomListService(
         if (wasShown)
         {
             if (list.Visibility != CustomListVisibility.Public)
-                await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.MadePrivate);
+                await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.MadePrivate);
             else if (renamed)
-                await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Renamed);
+                await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Renamed);
             else if (redescribed)
-                await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Edited);
+                await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Edited);
         }
 
         var games = await GameIdsAsync(userId, list.Id, cancellationToken);
@@ -220,7 +311,7 @@ public class CustomListService(
 
         // Whatever it was when this read it, as a review's delete (ADR 0058 §1): another request of the
         // owner's can publish it between that read and the delete. Asked of the profile after the commit.
-        await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Deleted);
+        await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Deleted);
         return true;
     }
 
@@ -288,7 +379,7 @@ public class CustomListService(
             return false;
         }
 
-        if (Shown(list)) await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Edited);
+        if (Shown(list)) await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Edited);
         return true;
     }
 
@@ -323,7 +414,7 @@ public class CustomListService(
             return false;
         }
 
-        if (takesBack) await withdrawals.ListWithdrawnAsync(userId, list.PublicId, ListWithdrawal.Edited);
+        if (takesBack) await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Edited);
         return true;
     }
 
@@ -410,5 +501,6 @@ public class CustomListService(
             list.UpdatedAt,
             list.PublishedAt,
             list.HiddenAt is not null,
-            gameIds);
+            gameIds,
+            list.IsCurated);
 }

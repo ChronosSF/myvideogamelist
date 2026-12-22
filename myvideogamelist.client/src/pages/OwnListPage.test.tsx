@@ -22,7 +22,7 @@ function summary(overrides: Partial<OwnList> = {}): OwnList {
     return {
         listId: LIST, name: 'Co-op', description: null, visibility: 'private', isRanked: false,
         createdAt: '2026-12-07T12:00:00Z', updatedAt: '2026-12-07T12:00:00Z', publishedAt: null, hidden: false,
-        gameIds: [1, 2], ...overrides,
+        gameIds: [1, 2], isCurated: false, ...overrides,
     };
 }
 
@@ -145,5 +145,17 @@ describe('OwnListPage', () => {
 
         expect(await screen.findByText('There is no such list of yours')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    });
+
+    it('offers a public curated list its page under a private profile, and asks nothing of the profile', async () => {
+        const list = summary({ visibility: 'public', isCurated: true });
+        stubApi({
+            'GET /api/custom-lists': () => json({ lists: [list], cap: null }),
+            [`GET /api/custom-lists/${LIST}`]: () => json(detail(list)),
+        });
+        drawn();
+
+        expect(await screen.findByRole('link', { name: 'See it as others do' })).toHaveAttribute('href', `/list/${LIST}/co-op`);
+        expect(screen.queryByText('Nobody can see this until your profile is public.')).not.toBeInTheDocument();
     });
 });

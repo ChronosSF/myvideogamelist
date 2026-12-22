@@ -1150,7 +1150,7 @@ public class UserDataExporterTests
         var export = await NewExporter(db).ExportAsync(UserId, default);
 
         Assert.Equal(
-            [new CustomListExportDto("q9bdkhz2mx7c", "Co-op", "For two.", CustomListVisibility.Private, true, Now, Now, null, null)],
+            [new CustomListExportDto("q9bdkhz2mx7c", "Co-op", "For two.", CustomListVisibility.Private, true, Now, Now, null, null, false)],
             export.CustomLists);
         Assert.Equal(
             [

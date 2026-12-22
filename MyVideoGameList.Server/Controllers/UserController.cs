@@ -541,14 +541,15 @@ public class UserController(
         var publicId = user.ProfileVisibility == ProfileVisibility.Public ? user.PublicId : null;
 
         // And its published lists, whose pages have addresses of their own and go with it (ADR 0117): read
-        // now, since the delete takes them.
-        var listIds = publicId is null ? [] : await withdrawals.PublishedListsAsync(user.Id);
+        // now, since the delete takes them. Asked whatever the profile is, because a curated list is shown
+        // under a private one (spec §13).
+        var listIds = await withdrawals.ShownListsAsync(user.Id);
 
         var result = await userManager.DeleteAsync(user);
         if (!result.Succeeded)
             return Problem(string.Join(" ", result.Errors.Select(e => e.Description)));
 
-        if (publicId is not null) withdrawals.AccountDeleted(user.Id, publicId, listIds);
+        withdrawals.AccountDeleted(user.Id, publicId, listIds);
 
         // The account is gone, so the cookie now authenticates nothing. Clearing it here saves the
         // client from holding a credential for a user that cannot be looked up. A cookie for it held

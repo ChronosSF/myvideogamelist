@@ -26,7 +26,8 @@ public static class CustomListVisibility
 /// <para>
 /// <b>Private by default</b>, and shown to anybody but its owner only when it is public, its owner's
 /// profile is public and no admin has hidden it: three gates, the narrowest winning, as for a review
-/// (ADR 0027 §6, 0028 §2, 0076). The predicate is <c>PublicProfileContent.PublishedLists</c>.
+/// (ADR 0027 §6, 0028 §2, 0076). The predicate is <c>PublicProfileContent.PublishedLists</c>. A curated
+/// list, <see cref="IsCurated"/>, is the one the profile's gate is not asked of.
 /// </para>
 /// <para>
 /// <b>Addressed by <see cref="PublicId"/></b>, twelve characters drawn as a profile's is, at an address of its
@@ -77,6 +78,14 @@ public class CustomList
     /// as <see cref="Review.HiddenAt"/> is for a review: its owner still reads, edits and deletes it.
     /// </summary>
     public DateTimeOffset? HiddenAt { get; set; }
+
+    /// <summary>
+    /// Whether this is one of the site's own lists, made from a block on the admin page (spec §13). It names
+    /// the site and never its owner: no public read carries whose account it sits under, its owner's profile
+    /// is not asked about and does not show it, and it cannot be reported. Set as the list is made and
+    /// cleared by nothing, so it is a fact about the list and not about who is the admin today.
+    /// </summary>
+    public bool IsCurated { get; set; }
 
     public ApplicationUser User { get; set; } = null!;
 }

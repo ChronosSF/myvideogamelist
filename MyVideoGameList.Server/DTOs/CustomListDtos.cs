@@ -28,6 +28,19 @@ public record CustomListDetailsDto(
     bool IsRanked,
     [Required][AllowedValues(CustomListVisibility.Public, CustomListVisibility.Private)] string Visibility);
 
+/// <summary>
+/// A curated list as one block of text, pasted into the admin page's card (spec §13.2). What it holds is
+/// <c>CuratedListBlock</c>'s to read.
+/// </summary>
+public record CuratedListInputDto(
+    [Required(ErrorMessage = "Paste a list's block first.")]
+    [StringLength(CuratedListInputDto.MaxLength, ErrorMessage = "That is far more than one list. Paste one block at a time.")]
+    string Block)
+{
+    /// <summary>Room for a full list with a note and a title line for every game, and to spare.</summary>
+    public const int MaxLength = 200_000;
+}
+
 /// <summary>What is said beside one game on a list. Null or blank clears it.</summary>
 public record CustomListNoteDto([ValidListText(ListText.Note)] string? Note);
 
@@ -43,6 +56,10 @@ public record CustomListNoteDto([ValidListText(ListText.Note)] string? Note);
 /// Every game on it, in its order, whether or not the game cache can describe it: what the game page's
 /// control ticks by, and what the owner's page counts.
 /// </param>
+/// <param name="IsCurated">
+/// Whether it is one of the site's own (spec §13), so that the editor does not tell its owner that their
+/// profile has to be public for it to be seen.
+/// </param>
 public record OwnCustomListDto(
     string ListId,
     string Name,
@@ -53,7 +70,8 @@ public record OwnCustomListDto(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? PublishedAt,
     bool Hidden,
-    IReadOnlyList<int> GameIds);
+    IReadOnlyList<int> GameIds,
+    bool IsCurated);
 
 /// <summary>Every list of the owner's, oldest first, and how many they may have.</summary>
 /// <param name="Cap">How many lists this account may hold, or null for none: an admin's (spec §13).</param>
@@ -94,6 +112,10 @@ public record PublicCustomListOwnerDto(string PublicId, string UserName, string?
 /// <summary>
 /// A published list, as anybody on the internet may read it (spec §7).
 /// </summary>
+/// <param name="Owner">
+/// Who made it, or null for one of the site's own, which carries the site's name and says nothing of the
+/// account it sits under (spec §13). The null is the whole mark: a flag beside it could disagree with it.
+/// </param>
 /// <param name="Total">
 /// How many games are on it, including any the game cache cannot describe now. Zero is what makes the
 /// page <c>noindex</c>, and what keeps it out of the sitemap.
@@ -105,7 +127,7 @@ public record PublicCustomListDto(
     bool IsRanked,
     DateTimeOffset PublishedAt,
     DateTimeOffset UpdatedAt,
-    PublicCustomListOwnerDto Owner,
+    PublicCustomListOwnerDto? Owner,
     int Total,
     IReadOnlyList<PublicCustomListGameDto> Games);
 

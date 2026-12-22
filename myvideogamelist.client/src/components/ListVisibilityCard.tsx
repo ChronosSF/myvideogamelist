@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { CopyLinkButton } from '@/components/CopyLinkButton';
 import { useAuth } from '@/hooks/useAuth';
 import { customListPath } from '@/lib/customListPath';
-import type { CustomListVisibility, OwnList } from '@/types/customList';
+import { CURATED_BY, type CustomListVisibility, type OwnList } from '@/types/customList';
 
 interface ListVisibilityCardProps {
     list: OwnList;
@@ -18,7 +18,8 @@ interface ListVisibilityCardProps {
  * profiles are private by default. So when the list is public and the profile is not, this says so — "Nobody
  * can see this until your profile is public" — and offers the change there and then, with what a public
  * profile shows a press away. That sentence is the difference between a list that is published and a shared
- * link that answers 404. A list an admin hid says that instead, and stays its owner's to change or delete.
+ * link that answers 404. One of the site's own lists names nobody and asks nothing of the profile (spec §13),
+ * so it says who it will be by instead. A list an admin hid says that instead, and stays its owner's to change or delete.
  */
 export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) {
     const { user, updateProfileVisibility } = useAuth();
@@ -27,7 +28,8 @@ export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) 
     const [publishingProfile, setPublishingProfile] = useState(false);
     const legendId = useId();
 
-    const profilePublic = user?.profileVisibility === 'public';
+    // Whether the profile keeps a public list from being seen: never a curated one's.
+    const profileInTheWay = !list.isCurated && user?.profileVisibility !== 'public';
     const isPublic = list.visibility === 'public';
 
     const choose = async (visibility: CustomListVisibility) => {
@@ -73,7 +75,9 @@ export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) 
         <fieldset className="max-w-2xl space-y-3" aria-describedby={error !== null ? `${legendId}-error` : undefined}>
             <legend id={legendId} className="type-kicker text-fg-faint mb-2">Who can see it</legend>
             {radio('private', 'Private', 'Only you.')}
-            {radio('public', 'Public', 'Anybody with the link, and on your profile.')}
+            {radio('public', 'Public', list.isCurated
+                ? `Anybody, as “${CURATED_BY}”. It never names you and is not on your profile.`
+                : 'Anybody with the link, and on your profile.')}
 
             {list.hidden && (
                 <p className="text-sm text-danger-300">
@@ -81,7 +85,7 @@ export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) 
                 </p>
             )}
 
-            {isPublic && !list.hidden && !profilePublic && (
+            {isPublic && !list.hidden && profileInTheWay && (
                 <div className="text-sm text-fg-soft border-l-2 border-primary-500 pl-3 space-y-2">
                     <p>Nobody can see this until your profile is public.</p>
                     <p className="flex flex-wrap items-center gap-3">
@@ -93,7 +97,7 @@ export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) 
                 </div>
             )}
 
-            {isPublic && !list.hidden && profilePublic && (
+            {isPublic && !list.hidden && !profileInTheWay && (
                 <p className="flex flex-wrap items-center gap-3 text-sm">
                     <Link to={customListPath(list)} className="text-link">See it as others do</Link>
                     <CopyLinkButton path={customListPath(list)} label={`Copy the link to ${list.name}`} />

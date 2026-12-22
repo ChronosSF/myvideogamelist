@@ -26,6 +26,17 @@ public sealed record CustomListAddResult(CustomListItemAddedDto? Item, string? P
 }
 
 /// <summary>
+/// What became of a pasted block: the list it made, or every sentence saying what is wrong with it, those
+/// about the block as a whole first and then the rest by line.
+/// </summary>
+public sealed record CuratedListResult(OwnCustomListDto? List, IReadOnlyList<string> Problems)
+{
+    public static CuratedListResult Made(OwnCustomListDto list) => new(list, []);
+
+    public static CuratedListResult Refused(IReadOnlyList<string> problems) => new(null, problems);
+}
+
+/// <summary>
 /// The owner's side of their custom lists: making them, writing their words and visibility, and putting
 /// games on them in an order (spec §3 to §8, ADR 0117).
 /// </summary>
@@ -45,6 +56,13 @@ public interface ICustomListService
     /// <summary>Makes a private list, with a first game on it if one is named. Refused at the cap.</summary>
     Task<CustomListWriteResult> CreateAsync(
         string userId, NewCustomListDto input, int? cap, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Makes one of the site's own lists from a pasted block (spec §13.2): private, curated, and in the lines'
+    /// order. All of it or none: every problem in the block is named, and nothing is made while there is one.
+    /// </summary>
+    Task<CuratedListResult> CreateCuratedAsync(
+        string userId, string text, int? cap, CancellationToken cancellationToken = default);
 
     /// <summary>Writes the list's name, description, ranking and visibility, stamping its first publication.</summary>
     Task<CustomListWriteResult> UpdateAsync(

@@ -55,7 +55,7 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
         await (await PublishAsync(owner, list)).ExpectAsync(HttpStatusCode.OK);
         var published = await stranger.GetJsonAsync<PublicCustomListDto>(address);
         Assert.Equal([(Second, null), (First, "The one to start with.")], published.Games.Select(g => (g.Id, g.Note)));
-        Assert.Equal((account.UserName, 2), (published.Owner.UserName, published.Total));
+        Assert.Equal((account.UserName, 2), (published.Owner!.UserName, published.Total));
 
         // On the profile and in the sitemap, by the queries PostgreSQL runs.
         Assert.Equal(1, (await stranger.GetJsonAsync<PublicProfileDto>($"/api/users/{account.PublicId}")).Lists);
@@ -176,5 +176,80 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         Assert.False(await db.ContentReports.AnyAsync(r => r.CustomListId == rowId));
         Assert.False(await db.CustomListItems.AnyAsync(i => i.CustomListId == rowId));
+    }
+
+    [Fact]
+    public async Task ACuratedList_MadeFromABlock_IsReadByAnybodyUnderAPrivateProfile_AndNoPublicAnswerNamesItsOwner()
+    {
+        await api.CacheGamesAsync(First, Second);
+        using var admin = api.CreateBrowser();
+        var account = await admin.RegisterAsync(Browsers.NewUserName("curator"));
+        api.Admins.Name(account.Id);
+        using var stranger = api.CreateBrowser();
+
+        // The higher id first: an order that fell back to the ids would show here.
+        var block = $"name: Short games\ndescription: For a weekend.\nranked: yes\n\n# Second\n{Second} | Four hours.\n# First\n{First}";
+        var made = await (await admin.SendAsync(HttpMethod.Post, "/api/admin/curated-lists", new CuratedListInputDto(block)))
+            .ReadAsync<OwnCustomListDto>(HttpStatusCode.Created);
+        Assert.Equal((true, CustomListVisibility.Private), (made.IsCurated, made.Visibility));
+
+        var address = $"/api/published-lists/{made.ListId}";
+        await (await stranger.GetAsync(address)).ExpectAsync(HttpStatusCode.NotFound);
+        await (await PublishAsync(admin, made)).ExpectAsync(HttpStatusCode.OK);
+
+        var list = await stranger.GetJsonAsync<PublicCustomListDto>(address);
+        Assert.Equal([(Second, "Four hours."), (First, null)], list.Games.Select(g => (g.Id, g.Note)));
+
+        // The answers themselves, not their shapes: a field added later would carry the owner past a typed check.
+        foreach (var path in new[] { address, "/api/sitemap/lists" })
+        {
+            var body = await stranger.GetStringAsync(path);
+            Assert.Contains(made.ListId, body);
+            Assert.DoesNotContain(account.UserName, body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(account.PublicId, body);
+            Assert.DoesNotContain(account.Id, body);
+        }
+
+        // The profile, once public, says nothing of it, by the queries PostgreSQL runs.
+        await (await admin.SendAsync(HttpMethod.Put, "/api/user/privacy",
+            new UpdateProfileVisibilityDto(ProfileVisibility.Public))).ExpectAsync(HttpStatusCode.OK);
+        var profile = await stranger.GetJsonAsync<PublicProfileDto>($"/api/users/{account.PublicId}");
+        Assert.Equal((0, false), (profile.Lists, profile.Listed));
+        Assert.Empty((await stranger.GetJsonAsync<PublicCustomListsDto>($"/api/users/{account.PublicId}/lists")).Lists);
+
+        using var reader = api.CreateBrowser();
+        await reader.RegisterAsync(Browsers.NewUserName("reader"));
+        await (await reader.SendAsync(HttpMethod.Post, "/api/reports",
+            new ReportInputDto(account.PublicId, null, ReportReason.Abuse, null, made.ListId))).ExpectAsync(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ABlockWithProblems_IsAnsweredWithEveryOneAndMakesNothing()
+    {
+        await api.CacheGamesAsync(First);
+        using var admin = api.CreateBrowser();
+        var account = await admin.RegisterAsync(Browsers.NewUserName("curator"));
+        api.Admins.Name(account.Id);
+
+        // Past two hundred problems, where a ModelState would have stopped counting.
+        var block = $"name: Short games\nranked: no\n{First}\n" + string.Join('\n', Enumerable.Repeat("not a game", 220));
+        using var refused = await admin.SendAsync(HttpMethod.Post, "/api/admin/curated-lists", new CuratedListInputDto(block));
+
+        var problem = await refused.ReadAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>(HttpStatusCode.BadRequest);
+        Assert.Equal(220, problem.Errors["block"].Length);
+        Assert.StartsWith("Line 4: ", problem.Errors["block"][0]);
+        Assert.True(problem.Extensions.ContainsKey("traceId"));
+        await using var db = api.Database();
+        Assert.False(await db.CustomLists.AnyAsync(l => l.UserId == account.Id));
+    }
+
+    [Fact]
+    public async Task TheCard_IsRefusedToAMember()
+    {
+        using var member = api.CreateBrowser();
+        await member.RegisterAsync(Browsers.NewUserName("member"));
+
+        await (await member.SendAsync(HttpMethod.Post, "/api/admin/curated-lists", new CuratedListInputDto("name: Mine\nranked: no\n1")))
+            .ExpectAsync(HttpStatusCode.Forbidden);
     }
 }

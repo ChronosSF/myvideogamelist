@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { RouterContextProvider, createRoutesStub, type LoaderFunction } from 'react-router';
+import { CustomListsContext, type CustomListsContextValue } from '@/contexts/CustomListsContext';
 import { CustomListPage, ErrorBoundary, loader, meta } from '@/pages/CustomListPage';
 import { CACHE_NOT_FOUND, CACHE_PROFILE, PRIVATE_NO_STORE } from '@/lib/cache';
 import { json, stubApi, tearDownApi } from '@/test/api';
@@ -106,20 +107,33 @@ describe('CustomListPage meta', () => {
         });
     });
 
+    it('gives one of the site\'s own lists the site\'s name, and describes it by that too', () => {
+        const tags = metaOf(published({ owner: null, description: null }));
+
+        expect(tags).toContainEqual({ title: 'Co-op worth finishing - Curated by MyVideoGameList' });
+        expect(tags).toContainEqual({ name: 'description', content: '2 games chosen by MyVideoGameList.' });
+    });
+
     it('marks a list with nothing on it noindex, as the sitemap leaves it out', () => {
         expect(metaOf(published({ total: 0, games: [] }))).toContainEqual({ name: 'robots', content: 'noindex' });
     });
 });
 
 describe('CustomListPage', () => {
-    function drawn(list: PublicList) {
+    function drawn(list: PublicList, held: string[] = []) {
         const Stub = createRoutesStub([{
             path: '/list/:listId/:listName?',
             Component: CustomListPage as unknown as React.ComponentType,
             ErrorBoundary: ErrorBoundary as unknown as React.ComponentType,
             loader: (() => ({ list, site: { siteUrl: null, indexable: false } })) as LoaderFunction,
         }]);
-        render(<Stub initialEntries={[`/list/${LIST}/co-op-worth-finishing`]} />);
+        // Only what the page asks of the reader's own lists: which ones they hold.
+        const mine = { listFor: (id: string) => (held.includes(id) ? {} : undefined) } as unknown as CustomListsContextValue;
+        render(
+            <CustomListsContext.Provider value={mine}>
+                <Stub initialEntries={[`/list/${LIST}/co-op-worth-finishing`]} />
+            </CustomListsContext.Provider>,
+        );
     }
 
     it('draws a ranked list\'s games in its order, numbered, with what its owner said beside each', async () => {
@@ -132,6 +146,21 @@ describe('CustomListPage', () => {
         expect(screen.getByRole('link', { name: '@ChronosSF' })).toHaveAttribute('href', `/u/${OWNER}/ChronosSF`);
         expect(screen.getByRole('button', { name: 'Copy the link to Co-op worth finishing' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Report the list Co-op worth finishing' })).toBeInTheDocument();
+    });
+
+    it('says the site curated a list with no owner, links to no profile, and offers no report and no edit', async () => {
+        drawn(published({ owner: null }));
+
+        expect(await screen.findByText('Curated by MyVideoGameList')).toBeInTheDocument();
+        const links = screen.getAllByRole('link').map(link => link.getAttribute('href'));
+        expect(links.filter(href => href?.startsWith('/u/') || href?.startsWith('/lists/own'))).toEqual([]);
+        expect(screen.queryByRole('button', { name: /^Report/ })).not.toBeInTheDocument();
+    });
+
+    it('offers the edit of a curated list to the account that holds it', async () => {
+        drawn(published({ owner: null }), [LIST]);
+
+        expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute('href', `/lists/own/${LIST}`);
     });
 
     it('draws no numbers on a list that is not ranked', async () => {

@@ -405,7 +405,7 @@ public class UserDataExporter(ApplicationDbContext db, TimeProvider clock) : IUs
             .ThenBy(l => l.Id)
             .Select(l => new CustomListExportDto(
                 l.PublicId, l.Name, l.Description, l.Visibility, l.IsRanked,
-                l.CreatedAt, l.UpdatedAt, l.PublishedAt, l.HiddenAt))
+                l.CreatedAt, l.UpdatedAt, l.PublishedAt, l.HiddenAt, l.IsCurated))
             .ToListAsync(cancellationToken);
     }
 
