@@ -23,7 +23,9 @@ suggestion: you research and report, and the owner pastes it, looks at the cover
 - **The words are yours.** Write the name, the description and every note for this list. Copy nothing from a
   store page, a review or anybody else's list, and quote nobody.
 - **Say only what you know is true of the game.** A length, a player count, a platform or a plot point in a
-  note is a fact: check it on a page you open this session, or leave it out. A note spoils nothing.
+  note is a fact: check it on a page you open this session, or leave it out. A note spoils nothing. The
+  game's own entry on the site is the first place to look: `curl -s https://dev.myvideogamelist.net/api/games/<id>`,
+  whose `description` is IGDB's summary, beside `genres`, `platforms` and `releaseDate`.
 - **Keep the owner's name and email out of every request** to an outside service.
 
 ## 1. Confirm what the card takes
@@ -83,6 +85,11 @@ curl -s -G "https://dev.myvideogamelist.net/api/games" --data-urlencode "search=
   has to be the game you mean.
 - **A search that misses** may want the title as IGDB writes it: try it without the subtitle, or with the
   numeral written the other way. A game you cannot find is left out, and named in the report.
+- **A game filed under another name.** IGDB titles some rows by a regional name: on 2026-12-22 the original
+  Final Fantasy VI was `426`, titled "Final Fantasy III", its American name, and the rows titled "Final
+  Fantasy VI" were re-releases with a few dozen ratings. The page shows the row's title, so a row whose
+  title would read as a different game is not taken silently: leave the game out and put it under "Left
+  out", with the ids, as the owner's call.
 
 ## 4. Write the words
 
