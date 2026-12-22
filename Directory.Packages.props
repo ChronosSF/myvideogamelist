@@ -26,7 +26,7 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
-    <PackageVersion Include="Scalar.AspNetCore" Version="2.21.0" />
+    <PackageVersion Include="Scalar.AspNetCore" Version="3.1.1" />
     <!-- Referenced by the two test projects only, past the copies NuGet audit flags; the server
          gets the patched one from the shared framework. The test projects say which copies. -->
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.16" />
