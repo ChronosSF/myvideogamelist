@@ -1,0 +1,98 @@
+name: Dependency audit
+
+# Known vulnerabilities in every package either side resolves, and in Lighthouse CI's and the CDK CLI's,
+# direct or transitive, as NuGet's and npm's advisory data describe them on the day of the run. A
+# workflow of its own because it has a trigger no other check needs: an advisory is published on its own
+# day, not on a commit's.
+#
+# Two questions, by what started it. On master, on a push and every morning: is anything we use known to
+# be vulnerable? That fails on every finding, and GitHub notifies whoever last changed the cron line of a
+# scheduled run. On a pull request, whatever branch it targets: does it bring one? That compares with the
+# commit it would merge into, and what is there already is a warning, so that one advisory does not hold
+# every pull request until it is fixed, Dependabot's among them. See ADR 0061 §2.
+#
+# The job's name is one of the ruleset's required checks, so it is renamed as ci.yml says.
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    # Off the hour, when GitHub may delay a scheduled run or drop it. It also turns the schedule off once
+    # a public repository has had no activity for sixty days.
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As ci.yml's: a newer push to a pull request cancels the run it supersedes, and nothing else is grouped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Each later step runs even when an earlier one fails, so one run reports every finding. A finding with
+  # no fixed version has a way through on each side, and a new lock file needs a step of its own, as
+  # Lighthouse CI's and the CDK CLI's have.
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Two commits deep, for the base: what is checked out for a pull request is its merge with the
+      # branch it targets, and that commit's first parent is the branch.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      # The two scripts below read AUDIT_BASE, and fail on every finding without it.
+      - name: Check out what the pull request would merge into
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          echo "AUDIT_BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+
+      # NuGet's own audit, at restore, of every package at every severity.
+      - name: NuGet, the application
+        run: node scripts/audit-nuget.mjs MyVideoGameList.slnx
+
+      - name: NuGet, the CDK app
+        if: ${{ !cancelled() }}
+        run: node scripts/audit-nuget.mjs infra/src/Infra/Infra.csproj
+
+      # npm audit, devDependencies included, failing at high and critical. It reads package-lock.json
+      # alone, so nothing is installed.
+      - name: npm
+        if: ${{ !cancelled() }}
+        working-directory: myvideogamelist.client
+        run: npm run audit
+
+      # Lighthouse CI's lock file, against a list of its own in the same script: a tool whose
+      # dependencies are not overridden (ADR 0068 §9), so an advisory with no fix in range is judged and
+      # listed there rather than patched under it, and a new one fails until it is.
+      - name: npm, Lighthouse CI
+        if: ${{ !cancelled() }}
+        working-directory: myvideogamelist.client
+        run: npm run audit:lighthouse
+
+      # The CDK CLI's lock file, infra/package-lock.json, which Deploy dev installs from in the job that
+      # holds the deploy role (#339). The package bundles its own dependencies rather than naming them,
+      # so what this reads is the advisories published against aws-cdk itself.
+      - name: npm, the CDK CLI
+        if: ${{ !cancelled() }}
+        working-directory: myvideogamelist.client
+        run: npm run audit:infra
+
+      # What the scripts make of a base, against stand-ins for npm and dotnet: the steps above compare only
+      # on a day when something is vulnerable, and nothing else would notice that they no longer do.
+      - name: The comparison with the base
+        if: ${{ !cancelled() }}
+        run: node --test scripts/audit.test.mjs

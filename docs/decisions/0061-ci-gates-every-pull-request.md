@@ -5,7 +5,8 @@ left to #106, a job that builds the client image, and one of what
 [0060](0060-one-browser-test-over-the-production-shape.md) lists as not covered, the images themselves.
 Branch protection and GitHub's own secret scanning are repository settings, which the owner turns on
 (§7); #106 stays open until they are. What it says of Deploy dev waiting on these jobs is history since
-[0099](0099-dev-is-deployed-by-hand.md): dev is deployed by hand.
+[0099](0099-dev-is-deployed-by-hand.md): dev is deployed by hand. Amended on 2026-12-22: a pull request
+answers only for the vulnerabilities it brings, and `master` is audited daily for the rest (§2).
 
 ## Context
 
@@ -79,6 +80,33 @@ A job of its own, so that an advisory published overnight turns one check red an
 test jobs saying what they say. Each step runs even when an earlier one fails, so one run reports every
 finding.
 
+**A pull request is held to what it brings, and `master` to everything** (2026-12-22). As first built, the
+job failed on every finding wherever it ran, so one advisory held every open pull request until another
+fixed it. Dependabot's suffered most, since each changes one thing and cannot be asked to change another:
+
+- Of the 29 of its pull requests the audit had run on, 8 failed it, and **none of the 8 over a vulnerability it
+  brought**. Four failed on an advisory already on `master` (#372, #487, #493, #535), two on entries in
+  `audit.mjs`'s list that their own fix had put out of use (#510, #511), and two on both (#485, #494).
+- Two advisories at once could not have been fixed by Dependabot at all: each of its pull requests takes
+  one fix and would have failed on the other.
+- Two .NET advisories of 2026-12-10 kept the job red on every run until #537 took the fix by hand on
+  2026-12-22. #535, an update to Lighthouse CI, failed on them.
+
+So on a pull request the job checks out the commit it would merge into beside it, and a finding that is
+there too, the same advisory against the same package, is a warning. So is an entry in `audit.mjs`'s list
+that is past its day or out of use. A finding the base does not have fails, as before. On `master`,
+on each push and every morning, everything fails. That is what now says an advisory was published, so the
+job is a workflow of its own, `audit.yml`, with a schedule, under the same name for the ruleset.
+
+- **It fails closed.** A base that cannot be audited, advisory data that cannot be read and a restore that
+  fails for any other reason each fail the job. For NuGet the restore's exit code still decides, and
+  `scripts/audit-nuget.mjs` reads its text only to compare a failure with the base's.
+- **The base is audited only when something fails here**, so a clean pull request costs what it did.
+- **Rejected: grouping Dependabot's security updates into one pull request.** It would get two advisories
+  in one lock file past each other, and not one in npm's and one in NuGet's.
+- **Rejected: taking the job off the required checks.** A pull request that brings a vulnerable package
+  should not merge.
+
 **NuGet's own audit, at restore.** `Directory.Build.props` states the .NET 10 SDK's defaults, audit on,
 mode `all`, level `low`, so an SDK whose defaults differ cannot narrow it without a change there; the
 API image's build copies the file in, so it builds as every other build does. Every build warns NU1901
@@ -114,9 +142,9 @@ nothing: `npm audit` reads `package-lock.json` alone.
   `ACCEPTED` only when nothing fixes it; when a fixed version exists, the answer is to take it, through
   `overrides` in `package.json` if the package that depends on it has not caught up. An entry names the
   advisory, the reason it does not apply here, and the day it is looked at again, written in full. An
-  entry past its day fails, so does one that matches nothing found or lacks a reason or a day, and so
-  does an audit that produced no report. Each was seen to, against a lock file holding lodash 4.17.20
-  and minimist 1.2.5.
+  entry past its day fails on `master`, so does one that matches nothing found, and one that lacks a
+  reason or a day fails anywhere, as does an audit that produced no report. Each was seen to, against a
+  lock file holding lodash 4.17.20 and minimist 1.2.5.
 - **Lighthouse CI's lock file has a step and a list of its own.** `npm run audit:lighthouse` runs the
   same script over `lighthouse/package-lock.json` (0068 §9), a tree that installs wherever
   `npm run lighthouse` runs as well as in its job. One rule differs: 0068 does not override a tool's
@@ -271,9 +299,18 @@ The pull request that built this record gives the exact commands for both.
 
 ## Consequences
 
-- **A pull request can turn red without changing anything**, when an advisory is published. That is the
-  gate working. The fix is a pull request of its own, a bump or a pin, or for a finding with no fix the
-  suppression §2 describes, and every other pull request waits for it.
+- **`master` can turn red without changing anything**, when an advisory is published, and stays red until
+  a pull request of its own takes the fix, a bump or a pin, or for a finding with no fix the suppression §2
+  describes. No other pull request waits for it, so a red `master` is all that asks for it: work can
+  merge, and be deployed, over a known vulnerability. GitHub notifies whoever last changed the schedule's
+  cron line, as their settings say, and turns the schedule off after sixty days without activity.
+- **A pull request that removes an entry `audit.mjs` still needs passes**, with a warning, since its base has
+  the advisory, and `master` then fails. NuGet's side has no such gap: the base is restored with its own
+  suppressions, so a finding one of them hid counts as new.
+- **GitHub raises no alert for a NuGet package here**, so Dependabot proposes no security fix for one and
+  this job is all that notices. Its dependency graph has read each version as `>= 0` since they moved to
+  `Directory.Packages.props` on 2026-10-24, and neither of December's advisories raised an alert. GitHub
+  offers automatic dependency submission for NuGet, a repository setting, which has not been tried.
 - **Deploy dev waits on these jobs as on every other**, so a new advisory or a broken image holds back
   that commit's dev images until it is fixed.
 - **The images job pulls `node:24` and `node:24-slim` from Docker Hub without signing in**, as 0057's
