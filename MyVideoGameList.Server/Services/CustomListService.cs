@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MyVideoGameList.Server.Data;
 using MyVideoGameList.Server.DTOs;
 using MyVideoGameList.Server.Models;
+using MyVideoGameList.Server.Security;
 using MyVideoGameList.Server.Services.Edge;
 
 namespace MyVideoGameList.Server.Services;
@@ -27,11 +28,19 @@ namespace MyVideoGameList.Server.Services;
 /// taken off, while it was shown, and any delete. Adding a game takes nothing back and sends nothing
 /// (spec §11).
 /// </para>
+/// <para>
+/// <b>One of the site's own lists is written only by an admin of today</b> (spec §13.1): owning it is not
+/// enough, because its words are published under the site's name. So every write but two asks
+/// <see cref="NotTheirsToWrite"/>, here rather than in the controller, so that a write added later is beside
+/// the ones that do. The two are making it private and deleting it, which are withdrawals, and a withdrawal is
+/// never refused (ADR 0081).
+/// </para>
 /// </remarks>
 public class CustomListService(
     ApplicationDbContext db,
     IGameCacheService gameCache,
     ProfileWithdrawals withdrawals,
+    AdminAccounts admins,
     TimeProvider clock) : ICustomListService
 {
     /// <summary>How many times a new list's public id is drawn before the create gives up.</summary>
@@ -201,6 +210,17 @@ public class CustomListService(
         return CuratedListResult.Made(Summary(list, block.Games.Select(g => g.GameId).ToList()));
     }
 
+    public async Task<IReadOnlyList<CuratedListDto>> GetCuratedAsync(CancellationToken cancellationToken = default) =>
+        await db.CustomLists
+            .AsNoTracking()
+            .Where(l => l.IsCurated)
+            .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.Id)
+            .Select(l => new CuratedListDto(
+                l.PublicId, l.Name, l.Visibility, l.HiddenAt != null,
+                db.CustomListItems.Count(i => i.CustomListId == l.Id), l.User.UserName!))
+            .ToListAsync(cancellationToken);
+
     /// <summary>The block's games that cannot go on a list: those IGDB does not have, and those it could not be asked about.</summary>
     private async Task<List<CuratedListProblem>> UnknownGamesAsync(
         IReadOnlyList<CuratedListGame> games, CancellationToken cancellationToken)
@@ -247,7 +267,21 @@ public class CustomListService(
 
         var name = CustomListPolicy.NormaliseName(input.Name)!;
         var description = CustomListPolicy.NormaliseDescription(input.Description);
+        var isRanked = input.IsRanked;
         var now = clock.GetUtcNow();
+
+        if (NotTheirsToWrite(list))
+        {
+            // Making it private is still theirs, and is taken alone: the words sent beside it are whatever the
+            // tab was showing, and neither a stale one nor a changed one may stand in a withdrawal's way.
+            if (list.Visibility == CustomListVisibility.Public && input.Visibility == CustomListVisibility.Private)
+                (name, description, isRanked) = (list.Name, list.Description, list.IsRanked);
+            else if (name != list.Name || description != list.Description || isRanked != list.IsRanked
+                || input.Visibility != list.Visibility)
+            {
+                return CustomListWriteResult.NotAnAdmin;
+            }
+        }
 
         // Decided from the row as it was read, as a review's withdrawal is: only what was shown can be
         // taken back. A description added where there was none takes nothing back.
@@ -255,11 +289,11 @@ public class CustomListService(
         var renamed = list.Name != name;
         var redescribed = list.Description is not null && list.Description != description;
 
-        if (renamed || list.Description != description || list.IsRanked != input.IsRanked) list.UpdatedAt = now;
+        if (renamed || list.Description != description || list.IsRanked != isRanked) list.UpdatedAt = now;
 
         list.Name = name;
         list.Description = description;
-        list.IsRanked = input.IsRanked;
+        list.IsRanked = isRanked;
         list.Visibility = input.Visibility;
 
         // Stamped once, the first time, and never again: "newest" is built on it (spec §6).
@@ -320,6 +354,7 @@ public class CustomListService(
     {
         var list = await FindAsync(userId, listId, cancellationToken);
         if (list is null) return CustomListAddResult.NotFound;
+        if (NotTheirsToWrite(list)) return CustomListAddResult.NotAnAdmin;
 
         // Already there, from a second press or another tab: that is the answer, and the moment and place
         // it already has, which the tab asking cannot otherwise learn.
@@ -355,15 +390,16 @@ public class CustomListService(
         return CustomListAddResult.Added(new CustomListItemAddedDto(item.AddedAt, item.Position, item.Note));
     }
 
-    public async Task<bool> RemoveGameAsync(
+    public async Task<CustomListItemWrite> RemoveGameAsync(
         string userId, string listId, int gameId, CancellationToken cancellationToken = default)
     {
         var list = await FindAsync(userId, listId, cancellationToken);
-        if (list is null) return false;
+        if (list is null) return CustomListItemWrite.NotFound;
+        if (NotTheirsToWrite(list)) return CustomListItemWrite.AdminsOnly;
 
         var item = await db.CustomListItems
             .FirstOrDefaultAsync(i => i.UserId == userId && i.CustomListId == list.Id && i.GameId == gameId, cancellationToken);
-        if (item is null) return false;
+        if (item is null) return CustomListItemWrite.NotFound;
 
         db.CustomListItems.Remove(item);
         list.UpdatedAt = clock.GetUtcNow();
@@ -376,28 +412,29 @@ public class CustomListService(
         {
             // Taken off already, or the list deleted, by another request: the game is off it either way, and
             // that request owes whatever withdrawal there was.
-            return false;
+            return CustomListItemWrite.NotFound;
         }
 
         if (Shown(list)) await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Edited);
-        return true;
+        return CustomListItemWrite.Done;
     }
 
-    public async Task<bool> SetNoteAsync(
+    public async Task<CustomListItemWrite> SetNoteAsync(
         string userId, string listId, int gameId, string? note, CancellationToken cancellationToken = default)
     {
         // The DTO's attribute refused a note the policy would not take; this is for any other caller.
-        if (CustomListPolicy.NoteProblem(note) is not null) return false;
+        if (CustomListPolicy.NoteProblem(note) is not null) return CustomListItemWrite.NotFound;
 
         var list = await FindAsync(userId, listId, cancellationToken);
-        if (list is null) return false;
+        if (list is null) return CustomListItemWrite.NotFound;
+        if (NotTheirsToWrite(list)) return CustomListItemWrite.AdminsOnly;
 
         var item = await db.CustomListItems
             .FirstOrDefaultAsync(i => i.UserId == userId && i.CustomListId == list.Id && i.GameId == gameId, cancellationToken);
-        if (item is null) return false;
+        if (item is null) return CustomListItemWrite.NotFound;
 
         var next = CustomListPolicy.NormaliseNote(note);
-        if (item.Note == next) return true;
+        if (item.Note == next) return CustomListItemWrite.Done;
 
         // Only a note the page has shown can be taken back: writing one where there was none withdraws nothing.
         var takesBack = item.Note is not null && Shown(list);
@@ -411,11 +448,11 @@ public class CustomListService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            return false;
+            return CustomListItemWrite.NotFound;
         }
 
         if (takesBack) await withdrawals.ListWithdrawnAsync(list, ListWithdrawal.Edited);
-        return true;
+        return CustomListItemWrite.Done;
     }
 
     /// <remarks>
@@ -423,11 +460,12 @@ public class CustomListService(
     /// looked. The store scopes to the owner in its own predicate (ADR 0054), and an order is not a withdrawal:
     /// a ranked list's new numbers wait out the edge's window like any other change of content.
     /// </remarks>
-    public async Task<bool> SetPositionsAsync(
+    public async Task<CustomListItemWrite> SetPositionsAsync(
         string userId, string listId, IReadOnlyCollection<PositionDto> positions, CancellationToken cancellationToken = default)
     {
         var list = await FindAsync(userId, listId, cancellationToken);
-        if (list is null) return false;
+        if (list is null) return CustomListItemWrite.NotFound;
+        if (NotTheirsToWrite(list)) return CustomListItemWrite.AdminsOnly;
 
         // In the store's save, so the list's moment moves with its order or not at all, and only for an order
         // that names a game still on it: one from a stale tab moves nothing, so it says nothing was updated.
@@ -437,7 +475,7 @@ public class CustomListService(
 
         await HandOrderStore.WriteAsync(
             db, db.CustomListItems.Where(i => i.CustomListId == list.Id), userId, positions, cancellationToken);
-        return true;
+        return CustomListItemWrite.Done;
     }
 
     /// <summary>The owner's list of this public id, tracked, or null — for one that cannot be an id, without a query.</summary>
@@ -445,6 +483,12 @@ public class CustomListService(
         PublicIdPolicy.IsWellFormed(listId)
             ? await db.CustomLists.FirstOrDefaultAsync(l => l.UserId == userId && l.PublicId == listId, cancellationToken)
             : null;
+
+    /// <summary>
+    /// Whether the list is one of the site's own and its owner no longer an admin, or not yet one: read from the
+    /// configuration at every write, so an account that stops being named stops writing at its next request.
+    /// </summary>
+    private bool NotTheirsToWrite(CustomList list) => list.IsCurated && !admins.IsAdmin(list.UserId);
 
     /// <summary>
     /// Whether anybody but the owner could see the list as it was read: public and not hidden. The profile's

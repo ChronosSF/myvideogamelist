@@ -7,6 +7,8 @@ import { CURATED_BY, type CustomListVisibility, type OwnList } from '@/types/cus
 
 interface ListVisibilityCardProps {
     list: OwnList;
+    /** One of the site's own lists, held by somebody not an admin: it can be made private, and never public. */
+    locked?: boolean;
     /** Saves the list as it is with this visibility; resolves the sentence to show on a refusal. */
     onChange: (visibility: CustomListVisibility) => Promise<string | null>;
 }
@@ -21,7 +23,7 @@ interface ListVisibilityCardProps {
  * link that answers 404. One of the site's own lists names nobody and asks nothing of the profile (spec §13),
  * so it says who it will be by instead. A list an admin hid says that instead, and stays its owner's to change or delete.
  */
-export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) {
+export function ListVisibilityCard({ list, locked = false, onChange }: ListVisibilityCardProps) {
     const { user, updateProfileVisibility } = useAuth();
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -60,7 +62,7 @@ export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) 
                 name={legendId}
                 value={value}
                 checked={list.visibility === value}
-                disabled={saving}
+                disabled={saving || (locked && value === 'public' && !isPublic)}
                 onChange={() => void choose(value)}
                 className="mt-0.5 accent-primary-500"
             />
@@ -81,7 +83,9 @@ export function ListVisibilityCard({ list, onChange }: ListVisibilityCardProps) 
 
             {list.hidden && (
                 <p className="text-sm text-danger-300">
-                    An admin has hidden this list from everybody but you, after a reader reported it. You can still change it or delete it.
+                    {list.isCurated
+                        ? 'An admin has hidden this list from everybody but its holder.'
+                        : 'An admin has hidden this list from everybody but you, after a reader reported it. You can still change it or delete it.'}
                 </p>
             )}
 

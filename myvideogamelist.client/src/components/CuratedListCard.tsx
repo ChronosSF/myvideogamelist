@@ -1,6 +1,11 @@
 import { useContext, useId, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
+import { CuratedListRow } from '@/components/CuratedListRow';
+import { ErrorState } from '@/components/ErrorState';
+import { LoadingState } from '@/components/LoadingState';
+import { SkeletonLine } from '@/components/SkeletonLine';
 import { CustomListsContext } from '@/contexts/CustomListsContext';
+import type { UseCuratedListsAdminResult } from '@/hooks/useCuratedListsAdmin';
 import { apiFetch, bodyOf, messageIn, sentencesIn } from '@/lib/api';
 import { ownListPath } from '@/lib/customListPath';
 import { formatCountOf } from '@/lib/format';
@@ -15,6 +20,10 @@ ranked: no
 1001 | Four hours, and the last one stays with you.
 # The second game's title
 1002`;
+
+interface CuratedListCardProps {
+    curated: UseCuratedListsAdminResult;
+}
 
 /** Everything a refusal says, a sentence a line of the block; the one sentence for a body that has no list of them. */
 async function problemsIn(response: Response): Promise<string[]> {
@@ -31,8 +40,12 @@ async function problemsIn(response: Response): Promise<string[]> {
  * until all of it is right, so the block stays in the box to be mended. A list made is private: the link goes
  * to its editor, where its covers and titles are looked over and it is published as any list is. A block is a
  * new list every time, so the box empties once it is made and pressing again cannot make it twice.
+ *
+ * Under the box, every list made so far, whichever account it sits under, each to be hidden or shown again with
+ * no report of it. That is how one is taken down once whoever holds it is no longer an admin: they can write
+ * nothing on it any more, and nobody can report it. The box works whatever became of reading them.
  */
-export function CuratedListCard() {
+export function CuratedListCard({ curated }: CuratedListCardProps) {
     const id = useId();
     // Read without the hook that insists on its provider: all this owes it is to read the lists again.
     const ownLists = useContext(CustomListsContext);
@@ -57,6 +70,7 @@ export function CuratedListCard() {
                 setMade((await response.json()) as OwnList);
                 setBlock('');
                 ownLists?.reload();
+                curated.reload();
             } else {
                 setProblems(await problemsIn(response));
             }
@@ -66,6 +80,13 @@ export function CuratedListCard() {
         } finally {
             setMaking(false);
         }
+    };
+
+    const setHidden = async (listId: string, hidden: boolean) => {
+        const result = await curated.setHidden(listId, hidden);
+        // The admin's own copy says whether each of theirs is hidden, in their editor and on the game page.
+        if (result.ok && ownLists?.listFor(listId) !== undefined) ownLists?.reload();
+        return result;
     };
 
     return (
@@ -116,6 +137,26 @@ export function CuratedListCard() {
                     </>
                 )}
             </p>
+
+            <h3 className="moderation-subhead">The lists so far</h3>
+            {curated.data === null && curated.error !== null ? (
+                <ErrorState
+                    title="The curated lists could not be loaded."
+                    onRetry={curated.reload}
+                    retrying={curated.loading}
+                    size="section"
+                />
+            ) : curated.data === null ? (
+                <LoadingState label="Loading the curated lists…">
+                    <div className="py-3 text-base"><SkeletonLine width="w-64" /></div>
+                </LoadingState>
+            ) : curated.data.length === 0 ? (
+                <p className="admin-hint">None yet. One made above shows here.</p>
+            ) : (
+                <ul className="admin-list" aria-label="Curated lists">
+                    {curated.data.map(list => <CuratedListRow key={list.listId} list={list} onSetHidden={setHidden} />)}
+                </ul>
+            )}
         </section>
     );
 }

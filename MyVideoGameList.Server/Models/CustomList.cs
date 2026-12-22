@@ -83,7 +83,8 @@ public class CustomList
     /// Whether this is one of the site's own lists, made from a block on the admin page (spec §13). It names
     /// the site and never its owner: no public read carries whose account it sits under, its owner's profile
     /// is not asked about and does not show it, and it cannot be reported. Set as the list is made and
-    /// cleared by nothing, so it is a fact about the list and not about who is the admin today.
+    /// cleared by nothing, so what a reader sees does not turn on who is the admin today. Who may write it does:
+    /// only a current admin, but for making it private and deleting it.
     /// </summary>
     public bool IsCurated { get; set; }
 

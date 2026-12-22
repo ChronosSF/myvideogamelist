@@ -68,6 +68,31 @@ The games all join at one moment, and an unplaced game queues by when it joined 
 stored without positions would be shown in the order of its ids. They are stored a `HandOrder.Step` apart, as
 the client hands them out.
 
+### 7. Only an admin of today writes one, and an admin takes one down unasked
+
+The mark is a fact about the list, and the account under it need not stay an admin: `Admin:AccountIds` is
+one parameter, and pointing it at another account changes who the admin is. With the mark never cleared, a
+report refused and a hide needing a report, the old account would have gone on writing under the site's name
+with nothing in the application to stop it. So the standing that is not asked for reading is asked twice more:
+
+- **Writing asks for the policy's own answer as well as ownership**, `AdminAccounts`, in `CustomListService`
+  beside the queries that find the list, at every write. Two are not asked, making it private and deleting it,
+  because a withdrawal is never refused (0081). The save that makes one private takes the visibility and leaves
+  the words as they are stored, so that words a stale tab sent with it cannot stand in its way.
+- **An admin hides a curated list with no report.** The report is what keeps an admin off a member's words until
+  a reader asks (0076 §3); these are the site's words, and nobody can report them. The hide is the moderation
+  card's own, sent to the edge at once, and the Curated lists card is where it is pressed, over every curated
+  list whichever account it is under. A member's list with no report is still not hidden.
+
+The refusal is a 403 with a sentence, where another account's list is a 404. The 404 hides whether a list
+exists, and its owner knows this one does; the sentence is for the editor, which would otherwise have to guess.
+It is also the one status for which `moveInHandOrder` shows what the server said in place of "try again".
+
+Rejected: clearing the mark when its holder stops being an admin. The list would become a member's list under
+the old admin's handle, publishing as theirs what was written as the site's, or vanish behind their private
+profile, on a configuration change that no request sees happen. Rejected too: moving the lists to the new admin,
+which is a write to rows no request asked for, and leaves two admins at once with no answer.
+
 ## Consequences
 
 - **Step three's surfaces must take a list with no owner.** The browser, the home section and the game page's
@@ -75,6 +100,10 @@ the client hands them out.
   "one a member among the newest" cannot be counted by an account whose lists are the site's.
 - `IsCurated` is set at creation by `CreateCuratedAsync` alone and cleared by nothing. A list made as a
   member's cannot become the site's, nor the reverse; the way across is a new list.
+- **A new write to a list must ask `NotTheirsToWrite`**, as every one in `CustomListService` does. Step three's
+  likes are the liker's rows and not the list's, so they do not.
+- A curated list whose holder is no longer an admin is written by nobody: its holder is refused and the new
+  admin does not own it. To change one, name the account again or hide it and make another.
 - The mark is in the owner's own answers and in their export, since it is theirs to know.
 - An answer lost on its way back leaves the admin unsure whether the list was made. The card says to look before
   pasting again, since a block is a new list every time.

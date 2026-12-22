@@ -288,7 +288,7 @@ A published list's page carries the Report button. A report of a list is a third
 
 An admin **hides** a reported list (`HiddenAt`), shows it again, or dismisses its reports, each by the
 list's public id. The moderation card shows a reported list's name, description and every note. A first
-hide needs an open report, as a review's does. A hidden list is §6's third gate: gone from its page
+hide of a member's list needs an open report, as a review's does; a curated one's does not (§13.1). A hidden list is §6's third gate: gone from its page
 and from every surface in §10, and still its owner's to edit or delete. An admin never changes a
 member's words (0076).
 
@@ -304,7 +304,7 @@ list and hands the admin one block of text, and the admin page takes that block 
 ### 13.1 What a curated list is
 
 A row in the same tables, owned by the admin's account, with `IsCurated` set. Every list needs an
-owner for §14's contract, so there is no list without one. The mark changes four things and nothing
+owner for §14's contract, so there is no list without one. The mark changes five things and nothing
 else:
 
 - **The byline.** The page and every card say "Curated by MyVideoGameList" where a member's list
@@ -314,11 +314,20 @@ else:
 - **The gate.** §6's second gate is not asked, so the admin's own profile can stay private.
 - **The profile.** It is not listed on its owner's profile and does not count towards that profile
   being listed (§10.4).
-- **Reports.** Its page has no Report button (§12).
+- **Reports.** Its page has no Report button (§12), and an admin hides it, or shows it again, with no
+  report of it.
+- **Writing it.** Only an admin of today may write one: its name, description, ranking, games, notes and
+  order, and making it public. Owning it is not enough, because what it says is said in the site's name.
+  Two writes stay its owner's whatever their standing, making it private and deleting it, since a
+  withdrawal is never refused (0081). Making it private changes nothing else sent with it.
 
-Only the admin's card sets the mark, at creation, and nothing clears it. It is a fact about the
-list, not about who is the admin today: a curated list stays one if the admin's parameter later
-names another account. The admin's own personal lists are ordinary ones under their handle.
+Only the admin's card sets the mark, at creation, and nothing clears it. What a reader sees is a fact
+about the list, not about who is the admin today: a curated list stays one, and stays published, if the
+admin's parameter later names another account. Who may write it does turn on that. The account that held
+it is refused from its next write, with a 403 whose sentence its editor shows, and the editor says so
+before anything is typed and draws the games to look at only. The next admin does not come to own the
+list, so they cannot edit it either: they hide it from the card, whoever's account it is under. The
+admin's own personal lists are ordinary ones under their handle, and no admin writes a member's.
 
 The owner's events of §11 do not concern a curated list, whose page shows nothing of its owner,
 except the account's deletion, which takes the lists with it as it takes any, and sends their paths
@@ -358,11 +367,17 @@ and a block with no games is refused. Otherwise the list is created
 sees the covers and titles and publishes it as any member would. The block is a new list every
 time: it never edits one.
 
+**The lists so far.** Under the box, the card names every curated list, whichever account it sits under
+and says which, the newest first, each linked to its page while it has one, with Hide or Show again. A
+hide is a withdrawal like any admin's: it is sent at once, and the list stays its holder's to read, make
+private or delete. Curated lists are left out of the moderation card's hidden lists, so that each is hidden
+and shown in one place.
+
 **Featured** is a second card and belongs to step three: the admin names lists to lead the home
 section, curated or any member's, by a list's address. A featured list still has to pass §6.
 
 This keeps 0042's rule. The cards write the admin's own lists and a table of reference data, and no
-other member's row.
+other member's row but the hide of a curated list, whose words are the site's.
 
 An admin's account has no cap. That is one function in the lists' policy, as `LookPolicy.CanChoose`
 is for looks, and a paywall later replaces it and nothing else.

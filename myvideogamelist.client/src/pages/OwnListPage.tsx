@@ -8,6 +8,7 @@ import { ListEditorSection } from '@/components/ListEditorSection';
 import { ListVisibilityCard } from '@/components/ListVisibilityCard';
 import { LoadingState } from '@/components/LoadingState';
 import { OwnListGameRow } from '@/components/OwnListGameRow';
+import { ReadOnlyListGames } from '@/components/ReadOnlyListGames';
 import { ReorderAnnouncer } from '@/components/ReorderAnnouncer';
 import { SkeletonLine } from '@/components/SkeletonLine';
 import { useAuth } from '@/hooks/useAuth';
@@ -57,6 +58,10 @@ export function OwnListPage() {
     // The provider's copy where it has one: it is what the game page's control and a write in another part of
     // this page change, games put on and taken off included. The editor's own is the fallback until it lands.
     const list: OwnList | null = data === null ? null : lists.listFor(listId) ?? data.list;
+
+    // One of the site's own lists is written only by an admin (spec §13.1). The server refuses the rest; this is
+    // where they are told so, before they have typed anything.
+    const locked = list !== null && list.isCurated && user !== null && !user.isAdmin;
 
     const byId = new Map(items.map(item => [item.game.id, item]));
     const reorder = useReorder({
@@ -130,72 +135,84 @@ export function OwnListPage() {
                         {list.isCurated && ` · ${CURATED_BY}`}
                     </p>
 
-                    <ListEditorSection title="About it">
-                        {/* Keyed on the list, so another list's editor starts from its own words; a save here
-                            keeps the form, and its "Saved.", where it is. */}
-                        <ListDetailsForm key={list.listId} list={list} onSave={save} />
-                    </ListEditorSection>
+                    {locked && (
+                        <p className="mt-6 max-w-2xl text-sm text-fg-soft border-l-2 border-primary-500 pl-3">
+                            This is one of the site’s own lists, so only an admin can change it. You can still make it private or delete it.
+                        </p>
+                    )}
+
+                    {!locked && (
+                        <ListEditorSection title="About it">
+                            {/* Keyed on the list, so another list's editor starts from its own words; a save here
+                                keeps the form, and its "Saved.", where it is. */}
+                            <ListDetailsForm key={list.listId} list={list} onSave={save} />
+                        </ListEditorSection>
+                    )}
 
                     <ListEditorSection title="Publishing">
-                        <ListVisibilityCard list={list} onChange={changeVisibility} />
+                        <ListVisibilityCard list={list} locked={locked} onChange={changeVisibility} />
                     </ListEditorSection>
 
                     <ListEditorSection title="Its games">
-                        {list.gameIds.length < MAX_GAMES_PER_LIST ? (
-                            <GameSearchPicker
-                                name={`Add a game to ${list.name}`}
-                                label="Add a game"
-                                verb="Add"
-                                keepsOpen
-                                open={searching}
-                                onOpenChange={setSearching}
-                                isChosen={game => list.gameIds.includes(game.id)}
-                                onChoose={game => void own.addGame(game)}
-                            />
-                        ) : (
-                            <p className="text-sm text-fg-muted">
-                                This list holds {MAX_GAMES_PER_LIST} games, which is as many as a list can. Take one off to make room.
-                            </p>
-                        )}
-
-                        {lists.mutationError !== null && (
-                            <p className="mt-3 text-sm text-danger-300" role="alert">{lists.mutationError}</p>
-                        )}
-                        {own.orderError !== null && (
-                            <p className="mt-3 text-sm text-danger-300" role="alert">{own.orderError}</p>
-                        )}
-
-                        {shown.length === 0 ? (
-                            <EmptyState
-                                icon={LIST_ICON}
-                                size="section"
-                                message="Nothing on this list yet."
-                                detail="Add games with the search above, or from any game's page with its Lists button."
-                            />
-                        ) : (
+                        {locked ? <ReadOnlyListGames items={items} /> : (
                             <>
-                                {shown.length > 1 && (
-                                    <p className="mt-4 text-xs text-fg-muted">
-                                        Drag a game by its handle to where it belongs — or press a handle and then the handle of the
-                                        game whose place it should take, or pick one up with Space and move it with the arrow keys.
-                                        Games you have not placed follow, in the order you added them.
+                                {list.gameIds.length < MAX_GAMES_PER_LIST ? (
+                                    <GameSearchPicker
+                                        name={`Add a game to ${list.name}`}
+                                        label="Add a game"
+                                        verb="Add"
+                                        keepsOpen
+                                        open={searching}
+                                        onOpenChange={setSearching}
+                                        isChosen={game => list.gameIds.includes(game.id)}
+                                        onChoose={game => void own.addGame(game)}
+                                    />
+                                ) : (
+                                    <p className="text-sm text-fg-muted">
+                                        This list holds {MAX_GAMES_PER_LIST} games, which is as many as a list can. Take one off to make room.
                                     </p>
                                 )}
-                                <ReorderAnnouncer reorder={reorder} />
-                                <ol className="mt-3 divide-y divide-line border-y border-line" {...reorder.listProps()}>
-                                    {shown.map((item, index) => (
-                                        <OwnListGameRow
-                                            key={item.game.id}
-                                            item={item}
-                                            rank={index + 1}
-                                            itemProps={reorder.itemProps(item.game.id)}
-                                            handle={reorder.handleProps(item.game.id)}
-                                            pending={lists.isPending(listId, item.game.id)}
-                                            onRemove={() => void own.removeGame(item.game.id)}
-                                            onSaveNote={note => own.saveNote(item.game.id, note)}
-                                        />
-                                    ))}
-                                </ol>
+
+                                {lists.mutationError !== null && (
+                                    <p className="mt-3 text-sm text-danger-300" role="alert">{lists.mutationError}</p>
+                                )}
+                                {own.orderError !== null && (
+                                    <p className="mt-3 text-sm text-danger-300" role="alert">{own.orderError}</p>
+                                )}
+
+                                {shown.length === 0 ? (
+                                    <EmptyState
+                                        icon={LIST_ICON}
+                                        size="section"
+                                        message="Nothing on this list yet."
+                                        detail="Add games with the search above, or from any game's page with its Lists button."
+                                    />
+                                ) : (
+                                    <>
+                                        {shown.length > 1 && (
+                                            <p className="mt-4 text-xs text-fg-muted">
+                                                Drag a game by its handle to where it belongs — or press a handle and then the handle of the
+                                                game whose place it should take, or pick one up with Space and move it with the arrow keys.
+                                                Games you have not placed follow, in the order you added them.
+                                            </p>
+                                        )}
+                                        <ReorderAnnouncer reorder={reorder} />
+                                        <ol className="mt-3 divide-y divide-line border-y border-line" {...reorder.listProps()}>
+                                            {shown.map((item, index) => (
+                                                <OwnListGameRow
+                                                    key={item.game.id}
+                                                    item={item}
+                                                    rank={index + 1}
+                                                    itemProps={reorder.itemProps(item.game.id)}
+                                                    handle={reorder.handleProps(item.game.id)}
+                                                    pending={lists.isPending(listId, item.game.id)}
+                                                    onRemove={() => void own.removeGame(item.game.id)}
+                                                    onSaveNote={note => own.saveNote(item.game.id, note)}
+                                                />
+                                            ))}
+                                        </ol>
+                                    </>
+                                )}
                             </>
                         )}
                     </ListEditorSection>

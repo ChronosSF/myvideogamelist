@@ -562,7 +562,7 @@ public class ModerationServiceTests : IDisposable
     // ---------------------------------------------------------------------------------------
 
     private CustomList AddList(string userId, string publicId = "q9bdkhz2mx7c", string visibility = CustomListVisibility.Public,
-        DateTimeOffset? hiddenAt = null, params string?[] notes)
+        DateTimeOffset? hiddenAt = null, bool curated = false, params string?[] notes)
     {
         var list = new CustomList
         {
@@ -575,6 +575,7 @@ public class ModerationServiceTests : IDisposable
             UpdatedAt = Midday,
             PublishedAt = Midday,
             HiddenAt = hiddenAt,
+            IsCurated = curated,
         };
         Db.CustomLists.Add(list);
         Db.SaveChanges();
@@ -641,6 +642,28 @@ public class ModerationServiceTests : IDisposable
 
         Assert.False(await Moderation.HideListAsync(list.PublicId));
         Assert.False(await Moderation.HideListAsync("not-an-id"));
+        Assert.Null(Stored(db => db.CustomLists.Single().HiddenAt));
+    }
+
+    [Fact]
+    public async Task HideListAsync_ACuratedListNobodyReported_IsHiddenAtOnceAndShownAgain_AndIsNotInTheMembersQueue()
+    {
+        // Nobody can report one, and its owner's profile, private here, is not what shows it (ADR 0118).
+        var alex = await AccountAsync("alex", ProfileVisibility.Private);
+        var list = AddList(alex.Id, curated: true);
+        var edge = (RecordingEdgeInvalidator)scope.ServiceProvider.GetRequiredService<IEdgeInvalidator>();
+
+        Assert.True(await Moderation.HideListAsync(list.PublicId));
+
+        Assert.Equal(Midday, Stored(db => db.CustomLists.Single().HiddenAt));
+        var sent = Assert.Single(edge.Sent);
+        Assert.Equal(("list hidden by an admin", true), (sent.Reason, sent.AtOnce));
+        Assert.Equal([$"/list/{list.PublicId}*"], sent.Paths);
+        var queue = await Moderation.GetQueueAsync();
+        Assert.Empty(queue.HiddenLists);
+        Assert.Equal(0, queue.HiddenListsTotal);
+
+        Assert.True(await Moderation.ShowListAsync(list.PublicId));
         Assert.Null(Stored(db => db.CustomLists.Single().HiddenAt));
     }
 

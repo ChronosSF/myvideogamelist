@@ -1,4 +1,4 @@
-import { apiFetch, refusedWith } from '@/lib/api';
+import { apiFetch, bodyOf, messageIn, refusedWith } from '@/lib/api';
 import { type Placed, moveRefusal, planMove } from '@/lib/handOrder';
 
 /** A game's position as it is to be shown: a sparse number, or null for never placed. */
@@ -55,7 +55,9 @@ export interface HandOrderMove {
  *   refused with a reason and changes nothing.
  * - Every game written takes its lock before anything changes, and the move is shown at once.
  * - A save refused or never arrived puts back the position each written game had — a value, which the
- *   locks have kept true — and says so. The locks are released either way.
+ *   locks have kept true — and says so. The locks are released either way. A 403 says why in its body, and
+ *   that is what is shown: "try again" is no answer to an order that is not the reader's to change, as a
+ *   curated list's is not once its holder is no admin (ADR 0118).
  *
  * Resolves whether the move happened, so that the control can say when it did not.
  */
@@ -90,12 +92,15 @@ export async function moveInHandOrder(move: HandOrderMove): Promise<boolean> {
         landed = false;
     }
 
+    // Read before anything is settled, since what follows it happens in one go.
+    const reason = res?.status === 403 ? messageIn(await bodyOf(res), move.failed) : refusedWith(res, move.failed);
+
     const complete = () => {
         if (landed) {
             move.saved();
         } else {
             move.show(previous);
-            move.fail(refusedWith(res, move.failed));
+            move.fail(reason);
         }
         for (const write of writes) move.unlock(write.id);
         return landed;

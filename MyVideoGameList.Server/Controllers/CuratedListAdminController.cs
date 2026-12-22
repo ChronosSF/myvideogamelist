@@ -10,14 +10,15 @@ using MyVideoGameList.Server.Services;
 namespace MyVideoGameList.Server.Controllers;
 
 /// <summary>
-/// The admin page's curated lists card: one pasted block, made into one of the site's own lists
+/// The admin page's curated lists card: the site's own lists there are, and one pasted block made into another
 /// (<c>specs/custom-lists.md</c> §13.2, ADR 0118).
 /// </summary>
 /// <remarks>
 /// Behind <see cref="AdminPolicy"/> from the class and <c>no-store</c>, as every admin controller is. The one
 /// thing here that sets <see cref="CustomList.IsCurated"/>. The list is the admin's own row, so this keeps
 /// ADR 0042's rule: no other member's is touched. Everything after the making, publishing included, is
-/// <see cref="CustomListsController"/>'s, as for any list.
+/// <see cref="CustomListsController"/>'s, as for any list, and hiding one, whoever's account it sits under, is
+/// <see cref="ModerationAdminController"/>'s.
 /// </remarks>
 [ApiController]
 [Route("api/admin/curated-lists")]
@@ -28,6 +29,11 @@ public class CuratedListAdminController(
     AdminAccounts admins,
     UserManager<ApplicationUser> userManager) : ControllerBase
 {
+    /// <summary>Every curated list, under whichever account, the newest made first.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<CuratedListDto>>> List(CancellationToken cancellationToken) =>
+        Ok(await lists.GetCuratedAsync(cancellationToken));
+
     /// <summary>
     /// Makes the list, private, or answers 400 with every problem in the block under <c>block</c>, each
     /// naming its line, and makes nothing.

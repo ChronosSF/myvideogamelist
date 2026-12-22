@@ -24,6 +24,10 @@ namespace MyVideoGameList.Server.Controllers;
 /// by their own id through <see cref="PublishedListsController"/>, and a profile's through
 /// <see cref="UsersController"/>, only when all three gates pass.
 /// </para>
+/// <para>
+/// One of the site's own lists is changed only by an admin (spec §13.1): its owner, no longer one, gets a 403
+/// from every write here but making it private and deleting it.
+/// </para>
 /// </remarks>
 [ApiController]
 [Route("api/custom-lists")]
@@ -84,6 +88,7 @@ public class CustomListsController(
 
         var result = await lists.UpdateAsync(userId, listId, input, cancellationToken);
         if (result.Missing) return NotFound();
+        if (result.AdminsOnly) return AdminsOnly();
         if (result.Problem is { } problem) return Refused(result.Field!, problem);
 
         return Ok(result.List);
@@ -115,6 +120,7 @@ public class CustomListsController(
 
         var result = await lists.AddGameAsync(userId, listId, gameId, cancellationToken);
         if (result.Missing) return NotFound();
+        if (result.AdminsOnly) return AdminsOnly();
         if (result.Problem is { } problem) return Refused("gameId", problem);
 
         return Ok(result.Item);
@@ -129,7 +135,7 @@ public class CustomListsController(
         var userId = userManager.GetUserId(User);
         if (userId is null) return Unauthorized();
 
-        return await lists.RemoveGameAsync(userId, listId, gameId, cancellationToken) ? NoContent() : NotFound();
+        return Answer(await lists.RemoveGameAsync(userId, listId, gameId, cancellationToken));
     }
 
     /// <summary>Writes the note beside a game on the list; an empty one clears it.</summary>
@@ -143,7 +149,7 @@ public class CustomListsController(
         var userId = userManager.GetUserId(User);
         if (userId is null) return Unauthorized();
 
-        return await lists.SetNoteAsync(userId, listId, gameId, input.Note, cancellationToken) ? NoContent() : NotFound();
+        return Answer(await lists.SetNoteAsync(userId, listId, gameId, input.Note, cancellationToken));
     }
 
     /// <summary>
@@ -160,8 +166,25 @@ public class CustomListsController(
         var userId = userManager.GetUserId(User);
         if (userId is null) return Unauthorized();
 
-        return await lists.SetPositionsAsync(userId, listId, input.Positions, cancellationToken) ? NoContent() : NotFound();
+        return Answer(await lists.SetPositionsAsync(userId, listId, input.Positions, cancellationToken));
     }
+
+    private IActionResult Answer(CustomListItemWrite write) => write switch
+    {
+        CustomListItemWrite.Done => NoContent(),
+        CustomListItemWrite.AdminsOnly => AdminsOnly(),
+        _ => NotFound(),
+    };
+
+    /// <summary>
+    /// The refusal of a write to one of the site's own lists by an owner who is not an admin (spec §13.1). A 403
+    /// as the admin policy's own refusal is, and not the 404 another account's list gets: they own it, read it
+    /// here and can still withdraw it. With a sentence, which the policy's has not, for the editor to show.
+    /// </summary>
+    private ObjectResult AdminsOnly() => Problem(
+        statusCode: StatusCodes.Status403Forbidden,
+        title: "Only an admin can change this list.",
+        detail: "This is one of the site’s own lists, so only an admin can change it. You can still make it private or delete it.");
 
     /// <summary>A refusal the service decided, in the shape every other 400 here takes.</summary>
     private ActionResult Refused(string field, string problem)

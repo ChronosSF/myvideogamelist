@@ -29,6 +29,13 @@ public record CustomListDetailsDto(
     [Required][AllowedValues(CustomListVisibility.Public, CustomListVisibility.Private)] string Visibility);
 
 /// <summary>
+/// One of the site's own lists, as the admin page's card names it (spec §13.2). An admin's answer and never a
+/// public one: <paramref name="UserName"/> is whose account it sits under, which no public answer says.
+/// </summary>
+/// <param name="Games">How many games are on it.</param>
+public record CuratedListDto(string ListId, string Name, string Visibility, bool Hidden, int Games, string UserName);
+
+/// <summary>
 /// A curated list as one block of text, pasted into the admin page's card (spec §13.2). What it holds is
 /// <c>CuratedListBlock</c>'s to read.
 /// </summary>

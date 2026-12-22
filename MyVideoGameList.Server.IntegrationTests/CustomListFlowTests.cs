@@ -224,6 +224,60 @@ public class CustomListFlowTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task ACuratedList_WhoseHolderIsNoLongerAnAdmin_RefusesTheirWritesWithAReason_AndTheNextAdminHidesIt()
+    {
+        await api.CacheGamesAsync(First, Second);
+        using var former = api.CreateBrowser();
+        var account = await former.RegisterAsync(Browsers.NewUserName("former"));
+        api.Admins.Name(account.Id);
+        var made = await (await former.SendAsync(HttpMethod.Post, "/api/admin/curated-lists",
+            new CuratedListInputDto($"name: Short games\nranked: no\n{First} | Four hours."))).ReadAsync<OwnCustomListDto>(HttpStatusCode.Created);
+        await (await PublishAsync(former, made)).ExpectAsync(HttpStatusCode.OK);
+        api.Admins.Unname(account.Id);
+        var own = $"/api/custom-lists/{made.ListId}";
+        var page = $"/api/published-lists/{made.ListId}";
+
+        // Every write there is but two, over HTTP, each with the sentence the editor shows.
+        foreach (var (method, path, body) in new (HttpMethod, string, object?)[]
+        {
+            (HttpMethod.Put, own, new CustomListDetailsDto("Mine now", null, false, CustomListVisibility.Public)),
+            (HttpMethod.Put, $"{own}/games/{Second}", null),
+            (HttpMethod.Delete, $"{own}/games/{First}", null),
+            (HttpMethod.Put, $"{own}/games/{First}/note", new CustomListNoteDto("Mine now.")),
+            (HttpMethod.Patch, $"{own}/positions", new SetPositionsDto([new PositionDto(First, 5)])),
+        })
+        {
+            using var refused = await former.SendAsync(method, path, body);
+            var problem = await refused.ReadAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(HttpStatusCode.Forbidden);
+            Assert.Contains("only an admin can change it", problem.Detail);
+        }
+        using var stranger = api.CreateBrowser();
+        Assert.Equal("Short games", (await stranger.GetJsonAsync<PublicCustomListDto>(page)).Name);
+
+        // The next admin finds it, under the account that holds it, and takes it down with no report.
+        using var next = api.CreateBrowser();
+        api.Admins.Name((await next.RegisterAsync(Browsers.NewUserName("next"))).Id);
+        var row = Assert.Single(
+            await next.GetJsonAsync<List<CuratedListDto>>("/api/admin/curated-lists"), l => l.ListId == made.ListId);
+        Assert.Equal(new CuratedListDto(made.ListId, "Short games", CustomListVisibility.Public, false, 1, account.UserName), row);
+        var sent = api.Edge.Sent.Count;
+        await (await next.SendAsync(HttpMethod.Put, $"/api/admin/moderation/lists/{made.ListId}/hidden")).ExpectAsync(HttpStatusCode.NoContent);
+        var invalidation = Assert.Single(api.Edge.SentSince(sent));
+        Assert.True(invalidation.AtOnce);
+        Assert.Equal([$"/list/{made.ListId}*"], invalidation.Paths);
+        await (await stranger.GetAsync(page)).ExpectAsync(HttpStatusCode.NotFound);
+        await (await former.GetAsync("/api/admin/curated-lists")).ExpectAsync(HttpStatusCode.Forbidden);
+
+        // Shown again, its holder can still take it back themselves, and be rid of it.
+        await (await next.SendAsync(HttpMethod.Delete, $"/api/admin/moderation/lists/{made.ListId}/hidden")).ExpectAsync(HttpStatusCode.NoContent);
+        await (await stranger.GetAsync(page)).ExpectAsync(HttpStatusCode.OK);
+        await (await PublishAsync(former, made, CustomListVisibility.Private)).ExpectAsync(HttpStatusCode.OK);
+        await (await stranger.GetAsync(page)).ExpectAsync(HttpStatusCode.NotFound);
+        await (await PublishAsync(former, made)).ExpectAsync(HttpStatusCode.Forbidden);
+        await (await former.SendAsync(HttpMethod.Delete, own)).ExpectAsync(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
     public async Task ABlockWithProblems_IsAnsweredWithEveryOneAndMakesNothing()
     {
         await api.CacheGamesAsync(First);

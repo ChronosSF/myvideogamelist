@@ -44,7 +44,7 @@ function drawn() {
 
 afterEach(() => {
     tearDownApi();
-    auth.user = { ...auth.user, profileVisibility: 'private' };
+    auth.user = { ...auth.user, profileVisibility: 'private', isAdmin: false };
 });
 
 describe('OwnListPage', () => {
@@ -157,5 +157,60 @@ describe('OwnListPage', () => {
 
         expect(await screen.findByRole('link', { name: 'See it as others do' })).toHaveAttribute('href', `/list/${LIST}/co-op`);
         expect(screen.queryByText('Nobody can see this until your profile is public.')).not.toBeInTheDocument();
+    });
+
+    it('tells a holder who is no admin why a curated list cannot be changed, and leaves them the two ways out of it', async () => {
+        const list = summary({ visibility: 'public', isCurated: true });
+        const api = stubApi({
+            'GET /api/custom-lists': () => json({ lists: [list], cap: 3 }),
+            [`GET /api/custom-lists/${LIST}`]: () => json(detail(list)),
+            [`PUT /api/custom-lists/${LIST}`]: () => json({ ...list, visibility: 'private' }),
+        });
+        drawn();
+
+        expect(await screen.findByText(/only an admin can change it/)).toBeInTheDocument();
+        // What is on it, to look at and nothing more.
+        expect(screen.getByRole('link', { name: 'Portal 2' })).toBeInTheDocument();
+        for (const control of ['Move Portal 2', 'Take Portal 2 off the list', 'Change the note beside Portal 2', 'Save', 'Add a game']) {
+            expect(screen.queryByRole('button', { name: control })).not.toBeInTheDocument();
+        }
+        expect(screen.getByRole('button', { name: 'Delete this list' })).toBeInTheDocument();
+
+        await userEvent.click(screen.getByRole('radio', { name: /^Private/ }));
+
+        expect(api.callsTo('PUT', `/api/custom-lists/${LIST}`)).toHaveLength(1);
+        // Private now, and publishing it again is an admin's.
+        await waitFor(() => expect(screen.getByRole('radio', { name: /^Public/ })).toBeDisabled());
+    });
+
+    it('leaves an admin every control on a curated list', async () => {
+        auth.user = { ...auth.user, isAdmin: true };
+        const list = summary({ isCurated: true });
+        stubApi({
+            'GET /api/custom-lists': () => json({ lists: [list], cap: null }),
+            [`GET /api/custom-lists/${LIST}`]: () => json(detail(list)),
+        });
+        drawn();
+
+        expect(await screen.findByRole('button', { name: 'Move Portal 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+        expect(screen.queryByText(/only an admin can change it/)).not.toBeInTheDocument();
+    });
+
+    it('shows the server\'s reason for a move refused, when the account stopped being an admin with the page open', async () => {
+        auth.user = { ...auth.user, isAdmin: true };
+        const list = summary({ isCurated: true });
+        stubApi({
+            'GET /api/custom-lists': () => json({ lists: [list], cap: null }),
+            [`GET /api/custom-lists/${LIST}`]: () => json(detail(list)),
+            [`PATCH /api/custom-lists/${LIST}/positions`]: () => json({ title: 'No.', detail: 'Only an admin can change it.' }, 403),
+        });
+        drawn();
+
+        // A press on one handle and then on another puts the first in the second's place.
+        await userEvent.click(await screen.findByRole('button', { name: 'Move It Takes Two' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Move Portal 2' }));
+
+        expect(await screen.findByText('Only an admin can change it.')).toBeInTheDocument();
     });
 });

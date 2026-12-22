@@ -116,6 +116,20 @@ export interface PublicList {
     games: PublicListGame[];
 }
 
+/**
+ * One of the site's own lists as an admin reads it, `GET /api/admin/curated-lists`: with whose account it sits
+ * under, which no public answer says (spec §13).
+ */
+export interface CuratedList {
+    listId: string;
+    name: string;
+    visibility: CustomListVisibility;
+    hidden: boolean;
+    /** How many games it holds. */
+    games: number;
+    userName: string;
+}
+
 /** One published list on its owner's profile. */
 export interface PublicListSummary {
     listId: string;
