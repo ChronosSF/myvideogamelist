@@ -6,7 +6,8 @@
        NuGet's own audit, at restore, of every package a project resolves, direct and transitive, at
        every severity. The .NET 10 SDK already defaults to all three, and they are stated so that an SDK
        whose defaults differ cannot narrow the audit without a change here. A finding is a warning
-       NU1901 to NU1904 in any build; CI's Dependency audit job makes it an error (ADR 0061). -->
+       NU1901 to NU1904 in any build; CI's Dependency audit job makes it an error, through
+       scripts/audit-nuget.mjs (ADR 0061). -->
   <PropertyGroup>
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>

@@ -125,9 +125,10 @@ updates:
   # whose fix is outside LHCI's ranges is fixed only by moving @lhci/cli, and ungrouped, three advisories
   # came as three pull requests each carrying the same bump to 0.16.1 (#494, #510, #511).
   #
-  # An update here fails CI as Dependabot opens it whenever it clears an advisory that audit.mjs accepts,
-  # or brings a Lighthouse that moves a score budgets.ts holds exactly: both are edits in the same pull
-  # request that Dependabot cannot make. Make them on its branch, or in a pull request that supersedes it.
+  # An update here fails CI as Dependabot opens it when it brings a Lighthouse that moves a score
+  # budgets.ts holds exactly, an edit in the same pull request that Dependabot cannot make. Make it on its
+  # branch, or in a pull request that supersedes it. One that clears an advisory audit.mjs accepts passes
+  # with a warning, and master's audit then fails until the entry is removed, so remove it there too.
   - package-ecosystem: npm
     directory: /myvideogamelist.client/lighthouse
     schedule:

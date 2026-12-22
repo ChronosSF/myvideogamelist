@@ -145,7 +145,7 @@ Actions: the client is linted, type-checked and built; the server is built, unit
 against the house style in `.editorconfig`, and its integration suite runs against PostgreSQL in a
 container; a browser smoke test runs the production build and the API behind a stand-in for what
 routes between them, and Lighthouse audits five of its pages; every package on both sides is
-audited for known vulnerabilities; every commit is scanned for secrets; both images are built, and
+audited for known vulnerabilities, daily as well; every commit is scanned for secrets; both images are built, and
 the SSR one started; and CodeQL analyses both languages and the workflows. See
 [ADR 0061](docs/decisions/0061-ci-gates-every-pull-request.md).
 
