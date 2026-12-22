@@ -371,7 +371,9 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   for its owner's profile. A read that answers with lists gives a curated one a null owner; a read *about* an
   owner (a profile, its counts, a report) draws `ProfileLists` instead. An account with a private profile can
   therefore have a page at the edge: never skip a withdrawal because the profile is private without asking
-  about its curated lists. See `docs/decisions/0117-*` and `0118-*`.
+  about its curated lists. **Only a current admin may write one**, so a new write to a list asks
+  `NotTheirsToWrite` in `CustomListService`; making it private and deleting it stay its owner's. See
+  `docs/decisions/0117-*` and `0118-*`.
 
 - **A page loads images only from the hosts its policy names, and an avatar's host is in two
   lists.** The document policy's `img-src` is `IMAGE_SOURCES` in `@/lib/securityHeaders`: this
