@@ -11,16 +11,17 @@
  *
  * A pull request answers only for what it brings, as in the client's scripts/audit.mjs. CI gives it
  * AUDIT_BASE, a checkout of the commit it would merge into, and a finding is then only a warning if the
- * same restore there has it too, for the same package. Without AUDIT_BASE, as on master, every day and
- * by hand, every finding fails.
+ * same restore there has it too, for the same package in the same project: one that only a test project
+ * resolved is new once the API does. Without AUDIT_BASE, as on master, every day and by hand, every
+ * finding fails.
  *
  * The restore's exit code decides, and its text is read only to compare a failure with the base's. A
  * failure this cannot read as findings, all of it, is a failure.
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const target = process.argv[2];
@@ -31,7 +32,7 @@ if (!target) {
 
 const FINDING = /^Package '([^']+)' (\S+) has a known (\w+) severity vulnerability, (https:\/\/\S+?)\.?$/;
 
-/** The findings of one checkout's restore, by package and advisory. Empty when it is clean. */
+/** The findings of one checkout's restore, by project, package and advisory. Empty when it is clean. */
 function audit(root) {
     // --force, because a restore with nothing to do audits nothing again. English, because it is read.
     const run = spawnSync(
@@ -44,12 +45,17 @@ function audit(root) {
 
     // `<project> : error NU1903: <text> [<project or solution>]`, once for each project it reaches.
     const output = `${run.stdout ?? ''}\n${run.stderr ?? ''}`;
-    const errors = [...output.matchAll(/\berror(?: ([A-Z]+\d+))?\s*: (.*?)(?: \[[^\]]*\])?\s*$/gm)];
-    const unread = errors.filter(([, code, text]) => {
+    const errors = [...output.matchAll(/^(.*?)\berror(?: ([A-Z]+\d+))?\s*: (.*?)(?: \[[^\]]*\])?\s*$/gm)];
+    const unread = errors.filter(([, before, code, text]) => {
         const finding = /^NU190[1-4]$/.test(code) && FINDING.exec(text.trim());
         if (!finding) return true;
         const [, name, version, severity, url] = finding;
-        findings.set(`${name} ${url}`, `${name} ${version} has a known ${severity} severity vulnerability (${url}).`);
+        // From the checkout's own root, which is how the same project is known in both. dotnet names the real path.
+        const project = relative(realpathSync(root), before.replace(/\s*:\s*$/, '').trim());
+        findings.set(
+            `${project} ${name} ${url}`,
+            `${name} ${version} in ${project} has a known ${severity} severity vulnerability (${url}).`,
+        );
         return false;
     });
     if (findings.size === 0 || unread.length > 0) {

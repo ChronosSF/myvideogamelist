@@ -94,9 +94,11 @@ fixed it. Dependabot's suffered most, since each changes one thing and cannot be
 
 So on a pull request the job checks out the commit it would merge into beside it, and a finding that is
 there too, the same advisory against the same package, is a warning. So is an entry in `audit.mjs`'s list
-that is past its day or out of use. A finding the base does not have fails, as before. On `master`,
-on each push and every morning, everything fails. That is what now says an advisory was published, so the
-job is a workflow of its own, `audit.yml`, with a schedule, under the same name for the ruleset.
+that is past its day or out of use. A finding the base does not have fails, as before, and so does one it
+has only somewhere that matters less: NuGet's in another project, a test one say, or npm's among the
+development packages alone. On `master`, on each push and every morning, everything fails. That is what now
+says an advisory was published, so the job is a workflow of its own, `audit.yml`, with a schedule, under
+the same name for the ruleset.
 
 - **It fails closed.** A base that cannot be audited, advisory data that cannot be read and a restore that
   fails for any other reason each fail the job. For NuGet the restore's exit code still decides, and

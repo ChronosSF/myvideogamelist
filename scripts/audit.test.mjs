@@ -9,9 +9,9 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -21,12 +21,11 @@ after(() => rmSync(temp, { recursive: true, force: true }));
 
 const base = join(temp, 'base');
 mkdirSync(join(base, 'myvideogamelist.client'), { recursive: true });
-writeFileSync(join(base, 'myvideogamelist.client', 'package-lock.json'), '{}');
 writeFileSync(join(base, 'MyVideoGameList.slnx'), '');
 
 function run(script, args, env) {
     const { AUDIT_BASE, GITHUB_ACTIONS, ...rest } = process.env;
-    const result = spawnSync(process.execPath, [join(root, script), ...args], {
+    const result = spawnSync(process.execPath, [resolve(root, script), ...args], {
         encoding: 'utf8',
         env: { ...rest, ...env },
     });
@@ -39,17 +38,31 @@ describe('the npm audit', () => {
         const directory = process.argv[process.argv.indexOf('--prefix') + 1];
         console.log(directory.startsWith(${JSON.stringify(base)}) ? process.env.IN_BASE : process.env.HERE);
     `);
-    const report = (...names) => JSON.stringify({
+    // The script runs from a checkout of its own, beside a lock file that says which copies are for development.
+    const client = join(temp, 'here', 'myvideogamelist.client');
+    const script = join(client, 'scripts', 'audit.mjs');
+    mkdirSync(join(client, 'scripts'), { recursive: true });
+    copyFileSync(join(root, 'myvideogamelist.client', 'scripts', 'audit.mjs'), script);
+    const lock = JSON.stringify({
+        packages: { 'node_modules/one': {}, 'node_modules/two': {}, 'node_modules/tool/node_modules/one': { dev: true } },
+    });
+    for (const directory of [client, join(base, 'myvideogamelist.client')]) {
+        writeFileSync(join(directory, 'package-lock.json'), lock);
+    }
+    const report = (...names) => reportAt('node_modules', ...names);
+    const reportAt = (folder, ...names) => JSON.stringify({
         vulnerabilities: Object.fromEntries(names.map(name => [name, {
+            nodes: [`${folder}/${name}`],
             via: [{ name, title: 'is bad', severity: 'high', range: '<2', url: `https://github.com/advisories/${name}` }],
         }])),
     });
-    const audit = env => run('myvideogamelist.client/scripts/audit.mjs', [], { npm_execpath: npm, ...env });
+    const audit = env => run(script, [], { npm_execpath: npm, ...env });
 
     it('fails on a high advisory with no base to compare with', () => {
         const { code, text } = audit({ HERE: report('one') });
         assert.equal(code, 1);
-        assert.match(text, /1 to fix/);
+        // Its own line and not how many there are: an entry in ACCEPTED, which this report lacks, is one more.
+        assert.match(text, /^ {2}one: is bad is rated high/m);
     });
 
     it('warns of one the base has too', () => {
@@ -64,6 +77,14 @@ describe('the npm audit', () => {
         assert.match(text, /1 to fix before this passes:\n {2}two: /);
     });
 
+    it('fails on one the base has for development alone, and not the other way round', () => {
+        const tool = reportAt('node_modules/tool/node_modules', 'one');
+        const { code, text } = audit({ HERE: report('one'), IN_BASE: tool, AUDIT_BASE: base });
+        assert.equal(code, 1);
+        assert.match(text, /^ {2}one: is bad is rated high/m);
+        assert.equal(audit({ HERE: tool, IN_BASE: report('one'), AUDIT_BASE: base }).code, 0);
+    });
+
     it('fails when the base cannot be audited', () => {
         assert.equal(audit({ HERE: report('one'), IN_BASE: 'no report', AUDIT_BASE: base }).code, 1);
         assert.equal(audit({ HERE: report('one'), AUDIT_BASE: join(temp, 'missing') }).code, 1);
@@ -75,12 +96,13 @@ describe('the NuGet audit', { skip: process.platform === 'win32' }, () => {
     mkdirSync(bin);
     writeFileSync(join(bin, 'dotnet'), `#!/bin/sh
 case "$PWD" in */base) said=$IN_BASE ;; *) said=$HERE ;; esac
-[ -z "$said" ] || { printf '%s\\n' "$said"; exit 1; }
+[ -z "$said" ] || { printf '%s\\n' "$said" | sed "s#/repo/#$PWD/#g"; exit 1; }
 `);
     chmodSync(join(bin, 'dotnet'), 0o755);
-    const line = (code, text) => `/repo/A.csproj : error ${code}: ${text} [/repo/MyVideoGameList.slnx]`;
-    const finding = (name, version = '1.0.0') => line('NU1902',
-        `Package '${name}' ${version} has a known moderate severity vulnerability, https://github.com/advisories/${name}`);
+    // dotnet names each project by its full path, so the stand-in puts the checkout it runs in for /repo.
+    const line = (code, text, project = 'A') => `/repo/${project}.csproj : error ${code}: ${text} [/repo/MyVideoGameList.slnx]`;
+    const finding = (name, version = '1.0.0', project = 'A') => line('NU1902',
+        `Package '${name}' ${version} has a known moderate severity vulnerability, https://github.com/advisories/${name}`, project);
     const audit = env => run('scripts/audit-nuget.mjs', ['MyVideoGameList.slnx'], {
         PATH: `${bin}${delimiter}${process.env.PATH}`, HERE: '', IN_BASE: '', ...env,
     });
@@ -102,6 +124,14 @@ case "$PWD" in */base) said=$IN_BASE ;; *) said=$HERE ;; esac
         });
         assert.equal(code, 1);
         assert.match(text, /1 to fix before this passes:\n {2}Two /);
+    });
+
+    it('fails on a package the base has in another project alone', () => {
+        const { code, text } = audit({
+            HERE: `${finding('One')}\n${finding('One', '1.0.0', 'B')}`, IN_BASE: finding('One'), AUDIT_BASE: base,
+        });
+        assert.equal(code, 1);
+        assert.match(text, /1 to fix before this passes:\n {2}One 1\.0\.0 in B\.csproj /);
     });
 
     it('fails on advisory data it could not read, here or in the base, beside a finding or alone', () => {

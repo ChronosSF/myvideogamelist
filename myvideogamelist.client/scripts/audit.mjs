@@ -21,7 +21,8 @@
  * A pull request answers only for what it brings. CI gives it `AUDIT_BASE`, a checkout of the commit it
  * would merge into, and an advisory that fails here is then only a warning if the same lock file there
  * has it too: a pull request that did not bring it cannot be asked to fix it, and Dependabot's, which
- * fix one thing each, would otherwise wait on each other. An entry past its day or out of use is a
+ * fix one thing each, would otherwise wait on each other. One the base has only among its development
+ * packages is new once the package is needed at run time. An entry past its day or out of use is a
  * warning there as well. Without `AUDIT_BASE`, as on master, every day and by hand, all of them fail.
  *
  * Reads the lock file only, so it needs no `npm ci` first. Prints every advisory it finds, and exits
@@ -29,7 +30,7 @@
  * report at all.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,8 +59,9 @@ const accepted = ACCEPTED[folder];
 const FAILS = new Set(['high', 'critical']);
 
 /**
- * What npm knows against one lock file: each advisory once for each package it names. A package listed
- * only because it depends on another vulnerable one names that package in `via` rather than an advisory.
+ * What npm knows against one lock file: each advisory once for each package it names, and whether a copy
+ * of that package is there for more than development. A package listed only because it depends on another
+ * vulnerable one names that package in `via` rather than an advisory.
  */
 function audit(directory) {
     // The npm running this script when it is run through `npm run`; any npm on the path otherwise. Told
@@ -83,10 +85,12 @@ function audit(directory) {
         process.exit(1);
     }
 
+    const lock = JSON.parse(readFileSync(join(directory, 'package-lock.json'), 'utf8'));
     const advisories = new Map();
     for (const vulnerability of Object.values(report.vulnerabilities)) {
+        const runtime = vulnerability.nodes.some(node => !lock.packages[node]?.dev);
         for (const via of vulnerability.via) {
-            if (typeof via === 'object' && via.url) advisories.set(`${via.url} ${via.name}`, via);
+            if (typeof via === 'object' && via.url) advisories.set(`${via.url} ${via.name}`, { ...via, runtime });
         }
     }
     return { advisories, packages: report.metadata?.dependencies?.total ?? 'the' };
@@ -99,7 +103,7 @@ const { advisories: found, packages } = audit(resolve(client, folder));
 // here, so that a clean pull request asks npm once. One the base does not have yet had nothing in it.
 const base = process.env.AUDIT_BASE;
 let inBase;
-function baseHas(key) {
+function baseHas(key, runtime) {
     if (!base) return false;
     if (!inBase) {
         const directory = resolve(base, 'myvideogamelist.client', folder);
@@ -109,7 +113,8 @@ function baseHas(key) {
         }
         inBase = existsSync(join(directory, 'package-lock.json')) ? audit(directory).advisories : new Map();
     }
-    return inBase.has(key);
+    const there = inBase.get(key);
+    return there !== undefined && (there.runtime || !runtime);
 }
 
 const today = new Date().toISOString().slice(0, 10);
@@ -122,7 +127,7 @@ for (const [key, advisory] of found) {
     console.log(`${advisory.severity}: ${advisory.name} ${advisory.range}, ${advisory.title} (${advisory.url}${note})`);
     if (FAILS.has(advisory.severity) && !entry) {
         const problem = `${advisory.name}: ${advisory.title} is rated ${advisory.severity} (${advisory.url}).`;
-        if (baseHas(key)) warnings.push(`${problem} The base branch has it too, so it is not this pull request's to fix.`);
+        if (baseHas(key, advisory.runtime)) warnings.push(`${problem} The base branch has it too, so it is not this pull request's to fix.`);
         else problems.push(problem);
     }
 }
