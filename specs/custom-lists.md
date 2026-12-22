@@ -1,7 +1,7 @@
 # Spec — Custom lists
 
-Status: **step one built** (§16; ADR [0117](../docs/decisions/0117-a-custom-list-is-its-owners-private-until-published-at-an-address-of-its-own.md));
-steps two and three proposed. The shape was agreed on 2026-12-07.
+Status: **step one built, and step two but for its skill (§13.3)** (§16; ADRs [0117](../docs/decisions/0117-a-custom-list-is-its-owners-private-until-published-at-an-address-of-its-own.md)
+and [0118](../docs/decisions/0118-a-curated-list-names-the-site-and-no-public-answer-its-owner.md)); step three proposed. The shape was agreed on 2026-12-07.
 Relates to: ADR [0010](../docs/decisions/0010-monetization-model.md) (the free cap), ADR
 [0018](../docs/decisions/0018-append-only-status-event-log.md) (a list is not a status), ADR
 [0024](../docs/decisions/0024-the-ownership-contract.md) (the ownership contract), ADR
@@ -51,7 +51,7 @@ are amended here, and the plan is amended with the build.
 
 | Table | Columns | Notes |
 |---|---|---|
-| `CustomLists` | `Id`, `UserId`, `PublicId`, `Name`, `Description`, `Visibility`, `IsRanked`, `CreatedAt`, `UpdatedAt`, `PublishedAt`, `HiddenAt`, `IsCurated` | `PublicId` replaces the plan's `Slug` (§7). `Visibility` is `private` or `public`, default `private`, check-constrained as `Reviews.Visibility` is. `IsCurated` arrives with step two and is false for every member's list (§13). An alternate key on `(Id, UserId)` for the items' foreign key |
+| `CustomLists` | `Id`, `UserId`, `PublicId`, `Name`, `Description`, `Visibility`, `IsRanked`, `CreatedAt`, `UpdatedAt`, `PublishedAt`, `HiddenAt`, `IsCurated` | `PublicId` replaces the plan's `Slug` (§7). `Visibility` is `private` or `public`, default `private`, check-constrained as `Reviews.Visibility` is. `IsCurated` is false for every member's list (§13). An alternate key on `(Id, UserId)` for the items' foreign key |
 | `CustomListItems` | `CustomListId`, `UserId`, `GameId`, `Position`, `Note`, `AddedAt` | Key `(CustomListId, GameId)`: a game is on a list once. Carries its own `UserId` and reaches its list by `(CustomListId, UserId)`, as every child of a user-owned row does (0024, 0025). An index on `GameId`, for §10.3 |
 | `CustomListLikes` | `UserId`, `CustomListId`, `CreatedAt` | The **liker's** row, as a report is the reporter's: it cascades from the liker's account and from the list |
 | `FeaturedLists` | `CustomListId`, `FeaturedAt` | Reference data, as `ComingSoonPicks` is: no `UserId`, written only by the admin page, cascading from the list |
@@ -293,7 +293,8 @@ and from every surface in §10, and still its owner's to edit or delete. An admi
 member's words (0076).
 
 A curated list's page has no Report button. Its words are the site's, and the support address is
-where a reader says one is wrong.
+where a reader says one is wrong. The endpoint refuses a report of one as it refuses one nobody can see,
+its owner's public id given or not, so that no answer says whose account it is under.
 
 ## 13. Curated lists
 
@@ -308,7 +309,8 @@ else:
 
 - **The byline.** The page and every card say "Curated by MyVideoGameList" where a member's list
   names its owner, with no link to a profile. No public read of a curated list carries its owner's
-  handle, public id or picture.
+  handle, public id, display name or picture: the answer has no owner at all, and that is how a page knows.
+  The admin still finds an Edit link on the page, because the list is among their own.
 - **The gate.** §6's second gate is not asked, so the admin's own profile can stay private.
 - **The profile.** It is not listed on its owner's profile and does not count towards that profile
   being listed (§10.4).
@@ -319,7 +321,8 @@ list, not about who is the admin today: a curated list stays one if the admin's 
 names another account. The admin's own personal lists are ordinary ones under their handle.
 
 The owner's events of §11 do not concern a curated list, whose page shows nothing of its owner,
-except the account's deletion, which takes the lists with it as it takes any.
+except the account's deletion, which takes the lists with it as it takes any, and sends their paths
+even under a private profile. The list's own events send its page's path alone, whatever the profile is.
 
 ### 13.2 The block
 
@@ -337,7 +340,7 @@ ranked: no
 ```
 
 - The head is `name:`, `description:` and `ranked:` (`yes` or `no`), each once, in any order.
-  `description:` may be left out.
+  `description:` may be left out; a block without either of the others is refused.
 - After the head, one game a line: an IGDB id, and optionally ` | ` and a note.
 - A line that starts with `#` and an empty line say nothing. The skill writes each game's title on
   a `#` line above it, so the block can be read before it is pasted.
@@ -348,7 +351,9 @@ breaks, if it wants any, are added in the editor.
 
 **All of it or none.** Every id is looked up through `IGameCacheService`. A line that cannot be
 read, an id IGDB does not know, a game named twice or a limit passed is named back by its line
-number, every one of them at once, and nothing is created. Otherwise the list is created
+number, every one of them at once, and nothing is created. An id that could not be checked, because
+IGDB did not answer, is said to be that and not to be wrong. Line numbers count every line of the paste,
+and a block with no games is refused. Otherwise the list is created
 **private** and curated, in the lines' order, and the card links to its editor, where the admin
 sees the covers and titles and publishes it as any member would. The block is a new list every
 time: it never edits one.
