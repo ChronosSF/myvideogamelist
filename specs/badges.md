@@ -39,6 +39,7 @@ Two jobs, in this order:
 | Playing to Finished in under a day | Becomes "One sitting": a playthrough that starts and finishes on the same day |
 | An import | Earns its badges at once, and that is a feature: "here's what your library says about you" |
 | The look | Die-cut stickers that get louder with each level, in four finishes. Pinned ones sit in the public profile's header, and a new one arrives in a toast (§9) |
+| Pinning | Arrives with the first badges on public profiles, step 1b, so that the header is there from the start (§10, §12) |
 
 ## 3. Rules every badge follows
 
@@ -183,17 +184,21 @@ the day), and show it while the member's own finishes still cover that set.
 
 ## 7. Data
 
-### 7.1 Step one: one more field
+### 7.1 Step one: one more field, and the pins
 
-Everything in step one is already in our tables or in `CachedGames`, except a studio's country.
+Everything a step-one badge is worked out from is already in our tables or in `CachedGames`, except a studio's
+country.
 
 - Add `involved_companies.company.country` to `GameListFieldList`. `DeveloperDto.Country` already exists
   and has always been null. It has to be the list field list, not the detail one, or it never reaches
   `CachedGames` (0017).
 - IGDB answers with a number, the ISO 3166-1 one: 250 for Arkane Studios, in France. Store the two-letter
   code, from a table in the server, and let the client name it with `Intl.DisplayNames` in English.
-- No migration. The background refresh rewrites every cached row within a day (0052), and Passport fills in
-  as it goes.
+- The field needs no migration. The background refresh rewrites every cached row within a day (0052), and
+  Passport fills in as it goes.
+
+Pinning adds step one's only table, `UserBadgePins` (§10), in 1b. It holds what a member chose to show, never
+what they earned, so R1 stands.
 
 **Coverage is good where it matters.** 325 of the 386 studios behind the cached games have a country, and 661
 of the 692 games with a studio have at least one that does. Across all of IGDB it is only about a third,
@@ -394,10 +399,14 @@ So the line is whether a badge names something:
 - **A badge that names a game, a series or a studio** is public only once its owner **pins** it. A default
   is not consent (0025, 0027 §5). Regular is shown to a visitor without its studio until pinned.
 
-Pinning is also what puts a badge in the header (§9.5), whichever kind it is. It arrives with step two:
+Pinning is also what puts a badge in the header (§9.5), whichever kind it is. It arrives in step 1b, with the
+first badges a visitor can see. Until step two brings the sets, Regular is the only one that names anything.
 
-- `UserBadgePins`: the member, the badge's key, what it is about (a series id, a studio id), and a hand-set
-  position, which is also its place in the header. At most six.
+- `UserBadgePins`: the member, the badge's key, what it is about (a studio id for Regular, a series id for a
+  finished series, nothing for a count), and a hand-set position, which is also its place in the header. At
+  most six.
+- A pinned Regular goes on naming the studio it was pinned with, whichever is played most later. That is the
+  name its owner agreed to publish.
 - It is a user-owned table and owes everything one owes: the cascade, the export manifest, `Cleared` in
   Start over, and the hand-order inventory if it can be rearranged (0024, 0054, 0095).
 - From then on a badge's key is permanent, as a status key is.
@@ -426,12 +435,13 @@ supporter badge (#201) is a different thing, a status somebody pays for. It sits
 | Step | What | Waits for |
 |---|---|---|
 | 1a | The country field, `BadgeCatalogue` with B1 to B10, the owner's endpoint, the ten stickers in every finish, the tab, the row on My Profile, the toast, the import link | Nothing |
-| 1b | The counted badges on public profiles, as the "More badges" row (§9.5, §10) | Free or paid (§11) |
-| 2a | `CachedSeries`, B11, the missing games with their buttons, the hint on the game page, and pinning with the header it fills (but see §13) | The ADR in §7.2 |
+| 1b | Badges on public profiles (§9.5, §10): pinning, with its table and its control, the header the pins fill, and the "More badges" row | Free or paid (§11) |
+| 2a | `CachedSeries`, B11, the missing games with their buttons, the hint on the game page | The ADR in §7.2 |
 | 2b | B12 to B15 | 2a being liked, and for B15, #134 |
 | Later | Whatever in §5.3 still sounds good | |
 
-Step one is useful alone. If it falls flat, there is no table to remove and nothing earned to take back.
+Step one is useful alone. If it falls flat, there is one small table to remove, `UserBadgePins`, and nothing
+earned to take back. 1a on its own adds no table.
 
 ## 13. Open questions
 
@@ -442,9 +452,7 @@ Step one is useful alone. If it falls flat, there is no table to remove and noth
 4. **Should a finished series need every game, or say "most of"?** Proposed: every game, with progress shown
    from the third finished one on. Library A has 60 series at three or more.
 5. **The names.** "Fashionably late" and "The long road" are first tries. They should sound like the site.
-6. **Does pinning move up to 1b?** Proposed: yes. The header is the loudest part of the look, and as §12 stands
-   it waits for step two. The cost is that step one then has a table, `UserBadgePins`, to remove if it falls flat.
-7. **Should a longer series be louder?** A finished set has one level, so three games and twelve look alike.
+6. **Should a longer series be louder?** A finished set has one level, so three games and twelve look alike.
    Proposed: leave it, and see whether anybody minds.
 
 ## 14. Evidence, taken on 2026-12-26
