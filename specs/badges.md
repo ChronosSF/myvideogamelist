@@ -1,7 +1,7 @@
 # Spec — Badges
 
-Status: **proposed**. The shape was agreed on 2026-12-26 (§2); everything else here is a proposal until it
-is built. It is for after launch, and nothing waits on it. #137 builds it.
+Status: **proposed**. The shape and the look were agreed on 2026-12-26 (§2); everything else here is a
+proposal until it is built. It is for after launch, and nothing waits on it. #137 builds it.
 Relates to: ADR [0018](../docs/decisions/0018-append-only-status-event-log.md) (the event log), ADR
 [0023](../docs/decisions/0023-profile-statistics-derived-at-read-time.md) (figures are derived when read),
 ADR [0027](../docs/decisions/0027-usernames-and-public-profiles.md) §5 and §8 (what a profile publishes),
@@ -38,6 +38,7 @@ Two jobs, in this order:
 | The second step | Completing a series or a studio, because it needs to know about games the member does not track |
 | Playing to Finished in under a day | Becomes "One sitting": a playthrough that starts and finishes on the same day |
 | An import | Earns its badges at once, and that is a feature: "here's what your library says about you" |
+| The look | Die-cut stickers that get louder with each level, in four finishes. Pinned ones sit in the public profile's header, and a new one arrives in a toast (§9) |
 
 ## 3. Rules every badge follows
 
@@ -50,7 +51,7 @@ A new idea is held to these before it joins the catalogue.
 - **R3. It never sends anybody to IGDB while they wait.** A badge reads `CachedGames` as it stands, stale or
   not. An outage costs a badge nothing.
 - **R4. It shows its working.** Every badge can list the games behind it. One that cannot say why it was
-  earned is a sticker.
+  earned is only decoration.
 - **R5. It never invents a date.** A badge earned by undated games has no date, and says nothing about it (§6).
 - **R6. It says "played" or "finished" and means it** (§4).
 
@@ -90,8 +91,8 @@ of everybody's reach or given away.
 | B9 | **On a roll** | Finished something every month, this many months running | 3, 6, 12, 24 | – | – |
 | B10 | **Milestone** | Finished this many games | 10, 50, 100, 250, 500, 1000 | 614 | 13 |
 
-- **Passport holds the "three games from France" idea.** It is one badge with a stamp per country. One game
-  outlines a country's stamp and three ink it. Library A would hold thirty stamps, twenty-one of
+- **Passport holds the "three games from France" idea.** It is one badge, and opening it shows a stamp per
+  country. One game outlines a country's stamp and three ink it. Library A would hold thirty stamps, twenty-one of
   them inked, France among those with fourteen games. As separate badges that is twenty-one near-identical ones.
 - **Regular is one badge too**, naming the studio played most and listing the rest. Library A has 34
   studios at five games or more.
@@ -227,39 +228,158 @@ B12 would want the same for studios. Build it only if B11 is liked.
 
 ## 8. Server
 
-- **`BadgeCatalogue`**: every badge as a key, its levels, and a pure function from a member's facts to a
-  count, the games behind it and the day it was earned. New badges are one entry here.
+- **`BadgeCatalogue`**: every badge as a key, its levels with the finish of each (§9.3), and a pure function
+  from a member's facts to a count, the games behind it and the day it was earned. New badges are one entry
+  here, and one drawing in the client.
 - **`BadgeService`** reads the facts once (entries, events, playthroughs, cached games) and runs the
   catalogue over them in C#, for 0023 §2's reasons. It reads `CachedGames` rows directly, never through
   `GetGamesAsync`, which asks IGDB about stale ones (R3).
-- **`GET /api/user/badges`**: the owner's, `no-store`. Each badge carries its key, level, count, next level,
-  day if any, and game ids. The levels travel with the answer, so the client never holds a copy.
+- **`GET /api/user/badges`**: the owner's, `no-store`. Each badge carries its key, level, finish, count, next
+  level, day if any, and game ids. The levels and finishes travel with the answer, so the client never holds
+  a copy.
 - **`GET /api/users/{publicId}/badges`**: what §10 allows, cached as the profile's figures are, and the
   same 404 for a private profile. It is assembled field by field, not cut down from the owner's (0027 §8).
 - **Cost.** Library A's cached rows are a little over a megabyte of JSON. Fine once in a while, and not on
-  every page, so the badges are fetched only where they are shown. If it is slow, read the four fields the
-  catalogue needs rather than whole rows.
+  every page, so the badges are fetched where they are shown, and otherwise once a visit and after a move, for
+  the toast (§9.6). If it is slow, read the four fields the catalogue needs rather than whole rows.
 - **Tests** are plain unit tests of the catalogue, one per rule and one per catch in §5.
 
-## 9. Where a member sees them
+## 9. Where a member sees them, and how they look
+
+### 9.1 Where
 
 - **A Badges tab on My Profile**, `/user/badges`, beside the settings: what is earned, then what is close,
   then the rest. Opening a badge lists its games (R4), and for a set, the missing ones with the usual
   wishlist and Backlog buttons.
 - **On My Profile itself**, one row of the best earned and the three closest to the next level, "Next up".
-- **When one is earned**, one line: "New badge: Second chance". The client compares the answer before a move
-  with the one after, so nothing is stored. It waits for 0097's playthrough question to be answered, never
-  covers it, and is never shown for an import.
+- **On the public profile**, in the header and in a row further down (§9.5).
+- **When one is earned**, a toast (§9.6).
 - **At the end of an import**, a link: "See what your library says about you". This is the best first
   impression the feature has.
 - **On a game's page**, in step two: "Finish this and you've finished every Metro game". It is the reader's
   own, so it is drawn after hydration and never in the shared HTML.
 
-**How they look.** Stamps, as in a passport: drawn in CSS and SVG from the site's own tokens and type, inked
-when earned and outlined when not. Not stars, which mean the member's own score (0021), and not rosettes,
-which mean a favourite (0029). Countries get their letters rather than a flag, because Windows does not
-draw flag emoji. The word is **badge** throughout. "Achievement" already means Steam's and PlayStation's,
-which an import may one day bring in (#155).
+The public profile, the toast and the stickers were mocked up on 2026-12-26, and what a build needs from the
+mockup is written below. The tab, the row on My Profile, the control that pins a badge and the game page's
+line have not been drawn yet.
+
+### 9.2 Stickers
+
+A badge is a **die-cut sticker**: a shape of its own with a paper border, stuck on slightly crooked in the
+header and the toast. The shape comes first, so that two badges can be told apart before either is read.
+
+- **The number on a sticker is the level reached, not the count**, and so is any part of it that fills in.
+  Somebody with 614 finished games wears 500. The sticker then says the same to its owner and to a visitor,
+  and never states the figure §11 keeps for the statistics. The count belongs in the words beside it.
+- **It says nothing we do not know.** A playthrough has days and no hours, so One sitting carries no times.
+  The mockup's "9AM–11PM" was a slip and is not to be built.
+- **The words on it are decoration.** A badge's name and what earned it are always beside it as text, or are
+  the accessible name of the button it is on, and the drawing is hidden from a screen reader.
+- **Never a star**, which is the member's own score (0021), and **never a ribbon**, which would make it the
+  favourite's rosette (0029).
+- **Countries get their letters rather than a flag**, because Windows does not draw flag emoji.
+- **"Sticker" is the look, never the word.** The site says **badge** throughout. "Achievement" already means
+  Steam's and PlayStation's, which an import may one day bring in (#155).
+
+They are SVG, set in the site's own faces (0075). The gradients and patterns the finishes use are drawn once
+per page and shared, because an SVG id belongs to the whole document.
+
+### 9.3 Four finishes
+
+| Finish | What it is |
+|---|---|
+| *Not yet* | A dashed outline with the progress in it, "2/3". Only its owner ever sees one |
+| **Flat** | One solid colour |
+| **Halftone** | The same colour, with a second one coming up from the bottom in small squares |
+| **Chrome** | Brushed silver |
+| **Foil** | Holographic, under a grid of pixels like the page's own background. It shifts as the pointer moves, and holds still on a touch screen or where the reader asks for reduced motion |
+
+The first level is always Flat and the last always Foil. Between them:
+
+| Levels | Finishes, in order | Which badges |
+|---|---|---|
+| Three | Flat, Halftone, Foil | One sitting, The long road, Fashionably late, Second chance |
+| Four | Flat, Halftone, Chrome, Foil | Passport, Regular, All-rounder, On a roll |
+| Four, for Time traveller | Flat, Flat, Flat, Foil | Its stripes are its colours, and chrome would lose them. The stripes count the level instead |
+| Six | Flat, Halftone, Halftone, Chrome, Chrome, Foil | Milestone |
+| None: a finished set | Halftone | B11 to B15 |
+
+**The colours are tokens of their own** in `theme.css` (0049), and they stay the same in every palette, as the
+brand's do (0082): a sticker is an object lying on the page, not part of it. So its lime is not the primary,
+which follows the reader's accent, and its paper is not `fg-strong`.
+
+| | |
+|---|---|
+| Ink, for every line and word | `#141312` |
+| Lime, vermilion, azure, pink, paper | `#9ae600`, `#ff5c35`, `#4db8ff`, `#ff9fce`, `#f3efe6` |
+| The second colour in Halftone | Paper on lime and azure, pink on vermilion, vermilion on pink and paper |
+| Chrome, from top to bottom | `#ffffff`, `#c9ced6`, `#f4f6f8`, `#9aa3af`, `#eef1f4`, `#ffffff`, `#b4bbc6`, `#f7f8fa` |
+| Foil, repeating | `#7df3ff`, `#b9ff66`, `#fff27d`, `#ff9e7a`, `#ff8fd6`, `#a99bff` |
+
+None of them means anything by itself. A pink sticker has nothing to do with the wishlist.
+
+### 9.4 Each one's shape
+
+| | Badge | Shape | Colour | What is on it |
+|---|---|---|---|---|
+| B1 | Passport | A postage stamp, perforated | Vermilion | The number of countries, over a globe |
+| B2 | Regular | A loyalty card | Paper | Rows of punched holes, and the number |
+| B3 | All-rounder | A wheel | Azure | A wedge per genre, 23 in all, filled up to the level |
+| B4 | Time traveller | A rainbow | All five | A stripe per decade |
+| B5 | One sitting | An armchair | Lime | "Same day" |
+| B6 | The long road | A road sign, a diamond | Azure | A road winding off to the horizon, "365+" |
+| B7 | Fashionably late | A bow tie | Lime | A clock for its knot |
+| B8 | Second chance | An octagon | Vermilion | An arrow going round again, "Continue?" |
+| B9 | On a roll | A flower of twelve petals | Pink | A dot filled per month, up to twelve, and the number |
+| B10 | Milestone | A milestone | Paper | The number, "Finished" |
+| B11 | Every one of them | A box set | Vermilion | A spine per game, and the series with its count along the bottom |
+
+A box set was only drawn for three games. About six spines fit. Past that it needs a drawing with none, and a
+title too long for its spine is left off it. B12 to B15 have no drawing yet.
+
+### 9.5 On the public profile
+
+**The pinned ones go in the header**, to the right of the name and bio, overlapping and tilted, like stickers
+on the lid of a laptop. On a phone they sit under the bio and a little smaller.
+
+- **Six places**, each with its own size and tilt, the first being the largest and on top. A pin's position
+  picks its place, so nobody arranges anything by hand and nothing overlaps badly. The mockup shows five, and
+  the arrangement has to look meant with one as well.
+- **Each is a button.** Hovering, focusing or tapping one names it in the line underneath, "Passport. Played
+  games from 30 countries". Until then that line names the first. Under the pointer it lifts and grows.
+- **With nothing pinned, the header is as it is today.** No empty places, and nobody else is told that pins
+  exist.
+- It is the same for every reader, so it is in the server's HTML and cached with the page. Only the foil's
+  shift waits for the browser.
+
+**"More badges" comes after the favourites and before the figures.** The favourites stay first: they are games
+somebody chose to be looked at. It is every other badge a visitor may see (§10), five across, three on a
+phone, each with its name and what earned it underneath. They are still, except for the foil.
+
+### 9.6 The toast
+
+It is the playthrough question's box (0097), in the same place, with the sticker stuck over its left corner. The
+box comes up, then the sticker slams on and throws off a few pixels. With reduced motion, both are simply there.
+
+| Occasion | Over the title | Title | Line |
+|---|---|---|---|
+| A new badge | New badge | Second chance | You finished a game you had once dropped. |
+| The next level | Level 2 · Passport | 10 countries | Poland made it ten. Next at 20. |
+| The last level | Top level · Passport | 30 countries | That is every level there is. It is foil now. |
+| Several at once | 2 new badges | Fashionably late and One sitting | From finishing one game. |
+
+- **One toast, however many badges.** It draws two stickers at most.
+- **"See it"** opens the badge on the Badges tab.
+- **Nothing is stored for it.** The client compares the member's badges from before the move with those after,
+  so it needs the first lot in hand. It asks for them once a visit, quietly, and again after each move. If a
+  move beats the first answer there is no toast, and the badge is simply on the tab.
+- **It waits its turn.** It never covers the playthrough question, and comes after the answer, since a yes
+  can be what earns One sitting. A yes also draws a confirmation, with "Add your hours" on it, and the badge
+  waits for that to go as well, form included. The mockup skips that step.
+- **Never for an import**, which has its own link, and never when a badge goes away (§6).
+- Otherwise it behaves as that toast does: announced politely, taking no focus, gone after the
+  confirmation's seven seconds, its timer stopped under the pointer or with focus inside, `F8` to reach it
+  and Escape to close it.
 
 ## 10. What a visitor sees
 
@@ -270,21 +390,22 @@ game" names three games they finished, which is new.
 So the line is whether a badge names something:
 
 - **A badge that is only a count** (Passport's number, All-rounder, Milestone) is public when the profile is,
-  as #137 has it. Visitors get no list of games behind it.
+  as #137 has it. Visitors get no list of games behind it, and never see a badge that is not earned yet.
 - **A badge that names a game, a series or a studio** is public only once its owner **pins** it. A default
   is not consent (0025, 0027 §5). Regular is shown to a visitor without its studio until pinned.
 
-Pinning also answers "which ones go first", so it arrives with step two:
+Pinning is also what puts a badge in the header (§9.5), whichever kind it is. It arrives with step two:
 
 - `UserBadgePins`: the member, the badge's key, what it is about (a series id, a studio id), and a hand-set
-  position. At most six.
+  position, which is also its place in the header. At most six.
 - It is a user-owned table and owes everything one owes: the cascade, the export manifest, `Cleared` in
   Start over, and the hand-order inventory if it can be rearranged (0024, 0054, 0095).
 - From then on a badge's key is permanent, as a status key is.
 - Unpinning takes something back from the public, so it is a withdrawal and goes to the edge as the others do
   (0058, 0081).
 
-Public badges count only games a public profile may count, `PublicProfileContent.ShownEntries`.
+Public badges count only games a public profile may count, `PublicProfileContent.ShownEntries`. The "10
+earned" beside the row counts only the badges on the page, or it would give away that others are hidden.
 
 ## 11. Free or paid
 
@@ -304,9 +425,9 @@ supporter badge (#201) is a different thing, a status somebody pays for. It sits
 
 | Step | What | Waits for |
 |---|---|---|
-| 1a | The country field, `BadgeCatalogue` with B1 to B10, the owner's endpoint, the tab, the row on My Profile, the line when one is earned, the import link | Nothing |
-| 1b | The counted badges on public profiles (§10) | Free or paid (§11) |
-| 2a | `CachedSeries`, B11, the missing games with their buttons, the hint on the game page, and pinning | The ADR in §7.2 |
+| 1a | The country field, `BadgeCatalogue` with B1 to B10, the owner's endpoint, the ten stickers in every finish, the tab, the row on My Profile, the toast, the import link | Nothing |
+| 1b | The counted badges on public profiles, as the "More badges" row (§9.5, §10) | Free or paid (§11) |
+| 2a | `CachedSeries`, B11, the missing games with their buttons, the hint on the game page, and pinning with the header it fills (but see §13) | The ADR in §7.2 |
 | 2b | B12 to B15 | 2a being liked, and for B15, #134 |
 | Later | Whatever in §5.3 still sounds good | |
 
@@ -321,6 +442,10 @@ Step one is useful alone. If it falls flat, there is no table to remove and noth
 4. **Should a finished series need every game, or say "most of"?** Proposed: every game, with progress shown
    from the third finished one on. Library A has 60 series at three or more.
 5. **The names.** "Fashionably late" and "The long road" are first tries. They should sound like the site.
+6. **Does pinning move up to 1b?** Proposed: yes. The header is the loudest part of the look, and as §12 stands
+   it waits for step two. The cost is that step one then has a table, `UserBadgePins`, to remove if it falls flat.
+7. **Should a longer series be louder?** A finished set has one level, so three games and twelve look alike.
+   Proposed: leave it, and see whether anybody minds.
 
 ## 14. Evidence, taken on 2026-12-26
 
