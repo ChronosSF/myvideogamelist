@@ -40,6 +40,7 @@ Two jobs, in this order:
 | An import | Earns its badges at once, and that is a feature: "here's what your library says about you" |
 | The look | Die-cut stickers that get louder with each level, in four finishes. Pinned ones sit in the public profile's header, and a new one arrives in a toast (§9) |
 | Pinning | Arrives with the first badges on public profiles, step 1b, so that the header is there from the start (§10, §12) |
+| Flags | Passport's stamps carry the country's flag (§9.8) |
 
 ## 3. Rules every badge follows
 
@@ -93,8 +94,9 @@ of everybody's reach or given away.
 | B10 | **Milestone** | Finished this many games | 10, 50, 100, 250, 500, 1000 | 614 | 13 |
 
 - **Passport holds the "three games from France" idea.** It is one badge, and opening it shows a stamp per
-  country. One game outlines a country's stamp and three ink it. Library A would hold thirty stamps, twenty-one of
-  them inked, France among those with fourteen games. As separate badges that is twenty-one near-identical ones.
+  country, with its flag (§9.8). One game outlines a country's stamp and three ink it. Library A would hold
+  thirty stamps, twenty-one of them inked, France among those with fourteen games. As separate badges that is
+  twenty-one near-identical ones.
 - **Regular is one badge too**, naming the studio played most and listing the rest. Library A has 34
   studios at five games or more.
 - **One sitting is honest only up to a point.** Since 0097, a move to Playing and then to Finished offers to
@@ -240,8 +242,8 @@ B12 would want the same for studios. Build it only if B11 is liked.
   catalogue over them in C#, for 0023 §2's reasons. It reads `CachedGames` rows directly, never through
   `GetGamesAsync`, which asks IGDB about stale ones (R3).
 - **`GET /api/user/badges`**: the owner's, `no-store`. Each badge carries its key, level, finish, count, next
-  level, day if any, and game ids. The levels and finishes travel with the answer, so the client never holds
-  a copy.
+  level, day if any, and game ids, which Passport groups by country and Regular by studio. The levels and
+  finishes travel with the answer, so the client never holds a copy.
 - **`GET /api/users/{publicId}/badges`**: what §10 allows, cached as the profile's figures are, and the
   same 404 for a private profile. It is assembled field by field, not cut down from the owner's (0027 §8).
 - **Cost.** Library A's cached rows are a little over a megabyte of JSON. Fine once in a while, and not on
@@ -253,9 +255,8 @@ B12 would want the same for studios. Build it only if B11 is liked.
 
 ### 9.1 Where
 
-- **A Badges tab on My Profile**, `/user/badges`, beside the settings: what is earned, then what is close,
-  then the rest. Opening a badge lists its games (R4), and for a set, the missing ones with the usual
-  wishlist and Backlog buttons.
+- **A Badges tab on My Profile**, `/user/badges`, between Your tracking and Settings (§9.7). Opening a badge
+  lists its games (R4), and for a set, the missing ones with the usual wishlist and Backlog buttons (§9.8).
 - **On My Profile itself**, one row of the best earned and the three closest to the next level, "Next up".
 - **On the public profile**, in the header and in a row further down (§9.5).
 - **When one is earned**, a toast (§9.6).
@@ -264,9 +265,9 @@ B12 would want the same for studios. Build it only if B11 is liked.
 - **On a game's page**, in step two: "Finish this and you've finished every Metro game". It is the reader's
   own, so it is drawn after hydration and never in the shared HTML.
 
-The public profile, the toast and the stickers were mocked up on 2026-12-26, and what a build needs from the
-mockup is written below. The tab, the row on My Profile, the control that pins a badge and the game page's
-line have not been drawn yet.
+All but three of these were mocked up on 2026-12-26, and what a build needs from the mockup is written below. The
+row on My Profile, the import's link and the game page's line have not been drawn yet, and neither has any opened
+badge but Passport.
 
 ### 9.2 Stickers
 
@@ -282,7 +283,7 @@ header and the toast. The shape comes first, so that two badges can be told apar
   the accessible name of the button it is on, and the drawing is hidden from a screen reader.
 - **Never a star**, which is the member's own score (0021), and **never a ribbon**, which would make it the
   favourite's rosette (0029).
-- **Countries get their letters rather than a flag**, because Windows does not draw flag emoji.
+- **A flag is a drawing, never an emoji**, because Windows does not draw flag emoji (§9.8).
 - **"Sticker" is the look, never the word.** The site says **badge** throughout. "Achievement" already means
   Steam's and PlayStation's, which an import may one day bring in (#155).
 
@@ -347,15 +348,26 @@ title too long for its spine is left off it. B12 to B15 have no drawing yet.
 **The pinned ones go in the header**, to the right of the name and bio, overlapping and tilted, like stickers
 on the lid of a laptop. On a phone they sit under the bio and a little smaller.
 
-- **Six places**, each with its own size and tilt, the first being the largest and on top. A pin's position
-  picks its place, so nobody arranges anything by hand and nothing overlaps badly. The mockup shows five, and
-  the arrangement has to look meant with one as well.
+- **At most six, with an arrangement for each number of them**, in the table below. One set of places for all
+  would leave one or two pins stranded in a corner. The first pin is always the largest and lies on top. The
+  order picks who goes where, so nobody places anything by hand and nothing overlaps badly.
 - **Each is a button.** Hovering, focusing or tapping one names it in the line underneath, "Passport. Played
   games from 30 countries". Until then that line names the first. Under the pointer it lifts and grows.
 - **With nothing pinned, the header is as it is today.** No empty places, and nobody else is told that pins
   exist.
 - It is the same for every reader, so it is in the server's HTML and cached with the page. Only the foil's
   shift waits for the browser.
+
+Each pin's left edge, top edge, size and tilt, in pixels, in a box 404 wide. On a phone all of it is drawn at 86%:
+
+| Pins | Height | 1st | 2nd | 3rd | 4th | 5th | 6th | From the top |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 250 | 84, 8, 236, −8° | | | | | | 1 |
+| 2 | 246 | 8, 6, 220, −8° | 200, 40, 196, 7° | | | | | 1, 2 |
+| 3 | 332 | 4, −8, 210, −8° | 212, 6, 180, 7° | 112, 160, 172, −4° | | | | 1, 3, 2 |
+| 4 | 338 | 14, −10, 208, −8° | 216, 4, 176, 7° | 208, 172, 166, −10° | 50, 176, 160, 6° | | | 1, 4, 3, 2 |
+| 5 | 336 | 20, −12, 206, −8° | 214, 10, 174, 7° | 232, 178, 164, −11° | 118, 142, 156, 5° | 0, 184, 146, −7° | | 1, 5, 4, 3, 2 |
+| 6 | 326 | −8, −10, 176, −8° | 258, 0, 150, 8° | 256, 172, 152, −10° | 126, 160, 150, 5° | −6, 172, 142, −7° | 142, 14, 132, −4° | 1, 2, 4, 5, 3, 6 |
 
 **"More badges" comes after the favourites and before the figures.** The favourites stay first: they are games
 somebody chose to be looked at. It is every other badge a visitor may see (§10), five across, three on a
@@ -386,6 +398,62 @@ box comes up, then the sticker slams on and throws off a few pixels. With reduce
   confirmation's seven seconds, its timer stopped under the pointer or with focus inside, `F8` to reach it
   and Escape to close it.
 
+### 9.7 The Badges tab, and pinning
+
+Four sections, each opening with the heavy rule: **Pinned**, **Earned**, **Next up** (the three closest to a level)
+and **Not yet**. The first arrives with pinning, in step 1b.
+
+**Pinned** shows the header as a visitor gets it, and beside it the pins in order, a row for each of the six places.
+
+- **The preview says what the visitor reads**, so Milestone is "Finished 500 games" there, while its card further
+  down tells its owner 614. It uses the visitor's words, never the owner's.
+- **Moving one is the control the backlog and the favourites have** (0054, 0064): drag its handle, press one handle
+  and then another, or pick it up from the keyboard. There is no Arrange mode, since these are always a list.
+- **With nothing pinned**, it says "Nothing pinned yet. Pin a badge below and it goes here, beside your name."
+- **On a private profile** pins can still be chosen. The preview says that nobody else sees them, and links to the
+  setting.
+- **A pin whose badge has gone** (§6) is drawn for nobody else. Its row stays, says that the badge is no longer
+  earned, and can be unpinned. It still takes one of the six, so a badge that comes back has its place.
+
+**Earned** has a card for each badge: its sticker, its name, the owner's own count, a small square for each level with
+the reached ones filled, and what is next. The loudest finish comes first.
+
+- **Every earned badge has a Pin button**, on its card and where it is opened. Pinned, it reads "Pinned", with the
+  place it has.
+- **The button says what it gives away.** Regular's is "Pin and name Capcom", and a set's is "Pin and show it". A
+  line above it says how things stand: "Visitors see this without Capcom until you pin it", or for a set, "Only
+  you see this until you pin it".
+- **A seventh asks which one comes off**, in a dialog holding the six. The new one takes the place of the one chosen,
+  and "Keep all six" changes nothing.
+
+### 9.8 A badge, opened
+
+**It has an address of its own**, `/user/badges/passport`, inside the tab, so that the toast's "See it" and the back
+button have somewhere to go. A set adds what it is about: `/user/badges/series/{id}`. One that is not earned yet
+opens too, and shows what counts so far.
+
+From the top: the sticker, large. The level reached, the name, what earned it, and anything the count leaves out
+("Counted from the games whose studio's country we know"). The Pin button. Every level's sticker, side by side. Then
+the games behind it, fifteen at first and the rest at a press. The mockup only says how many more there are.
+
+**Passport's games come by country, as stamps**, ten to a row and three on a phone, the country with the most first.
+Pressing one lists its games underneath. It opens on the first one. The mockup opens on France.
+
+- **A stamp is a wide one**: perforated paper, the flag, and under it the country's two letters and its number of
+  games. The country's name is written below it.
+- **One or two games show the flag faded on an empty outline**, and the third brings the paper and the full colour.
+  Faded and not grey: in grey a red and green flag goes blank, and Morocco's star vanished.
+- **The flags are a set of files, served from our own origin** (0056's image policy needs no new host).
+  [`flag-icons`](https://github.com/lipis/flag-icons) is MIT and has all thirty of library A's. The mockup's were drawn
+  by hand.
+- **Watch the weight.** Those thirty come to 310 KB before compression, and Serbia, Spain and Croatia, with their
+  coats of arms, are 293 of it. Use a simpler drawing of those three. Only this page loads flags, and only those
+  it shows.
+- **We take the set as it comes**, with a flag for each code IGDB gives and no exceptions of our own. A flag can
+  take a side where two letters do not, and one rule for all of them is the answer to that.
+- **A code with no flag** shows its two letters where the flag would be.
+- The flag is decoration (§9.2). The button is called "France, 14 games".
+
 ## 10. What a visitor sees
 
 **A public profile shows how much somebody plays, and hardly ever what.** Its figures are counts, and the only
@@ -403,12 +471,13 @@ Pinning is also what puts a badge in the header (§9.5), whichever kind it is. I
 first badges a visitor can see. Until step two brings the sets, Regular is the only one that names anything.
 
 - `UserBadgePins`: the member, the badge's key, what it is about (a studio id for Regular, a series id for a
-  finished series, nothing for a count), and a hand-set position, which is also its place in the header. At
-  most six.
+  finished series, nothing for a count), and a hand-set position, whose order is the header's (§9.5). At
+  most six, which the server holds to.
 - A pinned Regular goes on naming the studio it was pinned with, whichever is played most later. That is the
   name its owner agreed to publish.
 - It is a user-owned table and owes everything one owes: the cascade, the export manifest, `Cleared` in
-  Start over, and the hand-order inventory if it can be rearranged (0024, 0054, 0095).
+  Start over, and the hand-order inventory with its range check, since pins are rearranged through the same
+  store as the favourites (0024, 0054, 0064, 0095).
 - From then on a badge's key is permanent, as a status key is.
 - Unpinning takes something back from the public, so it is a withdrawal and goes to the edge as the others do
   (0058, 0081).
@@ -434,8 +503,8 @@ supporter badge (#201) is a different thing, a status somebody pays for. It sits
 
 | Step | What | Waits for |
 |---|---|---|
-| 1a | The country field, `BadgeCatalogue` with B1 to B10, the owner's endpoint, the ten stickers in every finish, the tab, the row on My Profile, the toast, the import link | Nothing |
-| 1b | Badges on public profiles (§9.5, §10): pinning, with its table and its control, the header the pins fill, and the "More badges" row | Free or paid (§11) |
+| 1a | The country field, `BadgeCatalogue` with B1 to B10, the owner's endpoint, the ten stickers in every finish, the tab, an opened badge with Passport's flags, the row on My Profile, the toast, the import link | Nothing |
+| 1b | Badges on public profiles (§9.5, §10): pinning, with its table, the tab's Pinned section and the Pin buttons, the header the pins fill, and the "More badges" row | Free or paid (§11) |
 | 2a | `CachedSeries`, B11, the missing games with their buttons, the hint on the game page | The ADR in §7.2 |
 | 2b | B12 to B15 | 2a being liked, and for B15, #134 |
 | Later | Whatever in §5.3 still sounds good | |
@@ -474,6 +543,7 @@ measured.
 | Largest series, released main games, no floor / ten ratings | Sonic 99 / 54, Super Mario 59 / 49, Mega Man 54 / 28, Final Fantasy 51 / 37 |
 | Studios, every credit / released main games / with ten ratings | Capcom 941 / 326 / 153, FromSoftware 164 / 87 / 27, Valve 91 / 27 / 26, Naughty Dog 72 / 17 / 12, Remedy 43 / 10 / 9, Larian 22 / 10 / 7, Arkane 31 / 7 / 6, Supergiant 6 / 5 / 5 |
 | `game_status` ids | 0 Released, 2 Alpha, 3 Beta, 4 Early Access, 5 Offline, 6 Cancelled, 7 Rumored, 8 Delisted |
+| `flag-icons` 7.10.0, 4 by 3 | 278 flags. Library A's thirty are 310 KB: Serbia 182, Spain 81, Croatia 31, and the other twenty-seven 17 together |
 | Local playthroughs | 191, of which 82 have both dates, and 3 of those the same day |
 
 Two libraries are not a membership. The levels in §5 are worth another look once real testers' lists can be
