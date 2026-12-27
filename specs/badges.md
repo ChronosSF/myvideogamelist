@@ -439,10 +439,16 @@ the games behind it, fifteen at first and the rest at a press. The mockup only s
 **Passport's games come by country, as stamps**, ten to a row and three on a phone, the country with the most first.
 Pressing one lists its games underneath. It opens on the first one. The mockup opens on France.
 
-- **A stamp is a wide one**: perforated paper, the flag, and under it the country's two letters and its number of
+- **A stamp is a wide one with a perforated edge**: the flag, and under it the country's two letters and its number of
   games. The country's name is written below it.
-- **One or two games show the flag faded on an empty outline**, and the third brings the paper and the full colour.
-  Faded and not grey: in grey a red and green flag goes blank, and Morocco's star vanished.
+- **Its paper is dark**: `raised`, a step up from the page, with the edge and the words in `fg-strong`. Cream paper,
+  like a sticker's border, was tried first, and twenty-one bright stamps drew the eye away from their own flags. A
+  faint light line goes round the flag, or a black stripe would run into the paper.
+- **Those are the page's own tokens, so a stamp follows the reader's palette**, where a sticker keeps its colours
+  (§9.3). A sticker is an object lying on the page, and the stamps are part of the page.
+- **One or two games show the flag faded and no paper**, only the edge, in `fg-dim`, and the words in `fg-faint`. The
+  third game brings the paper and the full colour. Faded and not grey: in grey a red and green flag goes blank, and
+  Morocco's star vanished.
 - **The flags are a set of files, served from our own origin** (0056's image policy needs no new host).
   [`flag-icons`](https://github.com/lipis/flag-icons) is MIT and has all thirty of library A's. The mockup's were drawn
   by hand.
