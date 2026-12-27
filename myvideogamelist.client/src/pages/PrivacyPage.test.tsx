@@ -36,6 +36,12 @@ describe('PrivacyPage', () => {
         expect(screen.getByText(LOOK_STORAGE_KEY)).toBeInTheDocument();
     });
 
+    it('names the cookie the check before a game page leaves, by the name AWS WAF gives it', () => {
+        renderPage();
+
+        expect(screen.getByText('aws-waf-token')).toBeInTheDocument();
+    });
+
     it('opens with the short version, before any of the detail', () => {
         renderPage();
 
