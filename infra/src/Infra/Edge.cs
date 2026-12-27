@@ -223,8 +223,9 @@ public sealed class Edge : Construct
             MinimumProtocolVersion = SecurityPolicyProtocol.TLS_V1_2_2021,
             HttpVersion = HttpVersion.HTTP2_AND_3,
             PriceClass = PriceClass.PRICE_CLASS_100,
-            // The web ACL's one rule: an address over its limit is answered 429, before the basic-auth
-            // function and before the cache, so a 401 and an edge hit count too (ADR 0098). Its ARN, as
+            // The web ACL: an address over its limit is answered 429, before the basic-auth function and
+            // before the cache, so a 401 and an edge hit count too (ADR 0098), and where nothing is to be
+            // indexed a game page is given only to a browser that answered a challenge (ADR 0119). Its ARN, as
             // AWS WAF's current version asks; the ACL lives in us-east-1, in WafStack.
             WebAclId = webAclArn,
             // `/games`, `/games/{id}`, `/u/*`, robots.txt, the sitemaps, every 404, and their .data forms,

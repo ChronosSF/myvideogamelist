@@ -30,16 +30,20 @@
  * its stack fails the first check.
  *
  * With the environment's AWS profile signed in (--profile, mvgl-<env> by default), it first asks AWS,
- * read only, whether the edge's web ACL is on the distribution, holds its one rate rule and logs what
- * it refuses (ADR 0098), and which records the edge certificate is validated by, which it then asks
+ * read only, whether the edge's web ACL is on the distribution, holds the rules it should and logs what
+ * it refuses (ADR 0098, 0119), and which records the edge certificate is validated by, which it then asks
  * public DNS for: the certificate is renewed only while they are there (ADR 0103 §3). It also asks ECS
  * which image tag each service runs, and holds /version and /api/version to it (ADR 0059). Without the
  * profile those checks are skipped, and the run says so. Every request this script sends through the
  * distribution is counted, and when the rule's limit is known the last check
  * is that the run stayed under half of it, which leaves the rest for whoever runs it to browse with
- * from the same address. Behind basic auth a run sends 45 such requests with the pair, 56 with
- * --limiter, and 9 without; of an open site, 44, or 55 with --limiter. Production's is one more each
- * way, for www.
+ * from the same address. Behind basic auth a run sends 47 such requests with the pair, 58 with
+ * --limiter, and 9 without; of an open site, 46, or 57 with --limiter. Production's has www to ask about
+ * and no challenge: one fewer, and one more without the pair.
+ *
+ * Where a game page is behind the web ACL's challenge (ADR 0119) this script is refused one, not being a
+ * browser. So it checks that it is, reads the page's cache policy from the .data a move inside the site
+ * asks for, which no challenge is on, and asks what the edge does with a shared page of /games instead.
  *
  * The same profile is how it asks whether the alarms reach anybody: that the edge's alarms in
  * us-east-1 watch the distribution the App stack has now, and that each Alerts topic has a confirmed
@@ -151,12 +155,19 @@ async function theFirewall(who) {
     // arn:aws:wafv2:us-east-1:<account>:global/webacl/<name>/<id>
     const [, , name, id] = arn.split(':').at(-1).split('/');
     const acl = aws(['wafv2', 'get-web-acl', '--scope', 'CLOUDFRONT', '--region', EDGE_REGION, '--name', name, '--id', id])?.WebACL;
-    const rule = acl?.Rules?.length === 1 ? acl.Rules[0] : null;
-    const rate = rule?.Statement?.RateBasedStatement;
-    const answer = rule?.Action?.Block?.CustomResponse?.ResponseCode;
+    // In the order they are evaluated. The rate rule is first everywhere, since a challenge nobody answered
+    // ends the evaluation and would hide the request from a rate rule behind it.
+    const rules = [...(acl?.Rules ?? [])].sort((a, b) => a.Priority - b.Priority);
+    const rate = rules[0]?.Statement?.RateBasedStatement;
+    const answer = rules[0]?.Action?.Block?.CustomResponse?.ResponseCode;
     report(rate?.AggregateKeyType === 'IP' && answer === 429 && acl?.DefaultAction?.Allow !== undefined,
-        'the web ACL allows everything but one rate rule, keyed on the address, that answers 429',
-        rate ? `${rate.Limit} requests in ${rate.EvaluationWindowSec} s, answering ${answer}` : `${acl?.Rules?.length ?? 0} rules`);
+        'the web ACL allows by default, and its first rule is a rate rule, keyed on the address, that answers 429',
+        rate ? `${rate.Limit} requests in ${rate.EvaluationWindowSec} s, answering ${answer}` : `${rules.length} rules`);
+    const others = rules.slice(1).map((r) => `${r.Name} (${Object.keys(r.Action ?? {})[0] ?? 'no action'})`);
+    const meant = WHERE.challengesGamePages ? ['challenge-game-pages (Challenge)'] : [];
+    report(acl !== undefined && others.join() === meant.join(),
+        `the web ACL's other rules are ${meant.join(', ') || 'none'}`,
+        `${others.join(', ') || 'none'}${others.join() === meant.join() ? '' : `; ${WAF_STACK} is deployed by hand, never by the pipeline`}`);
 
     const logging = aws(['wafv2', 'get-logging-configuration', '--resource-arn', arn, '--region', EDGE_REGION])?.LoggingConfiguration;
     const redacted = (logging?.RedactedFields ?? [])
@@ -469,7 +480,7 @@ async function cacheHeaders() {
     const expected = {
         '/': 'public, max-age=0, s-maxage=300, stale-while-revalidate=600',
         '/games': 'public, max-age=0, s-maxage=600, stale-while-revalidate=3600',
-        [`/games/${GAME}`]: 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
+        [WHERE.challengesGamePages ? `/games/${GAME}.data` : `/games/${GAME}`]: 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
         '/lists': 'private, no-store',
         '/wishlist': 'private, no-store',
         '/user': 'private, no-store',
@@ -482,7 +493,7 @@ async function cacheHeaders() {
     for (const [path, policy] of Object.entries(expected)) {
         const r = await get(path, { auth: true });
         report(r.status === 200 && cache(r) === policy, `${path} says ${policy}`, `${r.status}, ${cache(r)}`);
-        documents.push(r);
+        if (!path.endsWith('.data')) documents.push(r);
     }
     const missing = await get(`/no-such-page-${stamp()}`, { auth: true });
     report(missing.status === 404 && /s-maxage=60\b/.test(cache(missing)), 'a 404 is a real 404 with s-maxage=60', `${missing.status}, ${cache(missing)}`);
@@ -496,6 +507,25 @@ async function cacheHeaders() {
     report(apiStrictTransport === expectedHsts && found.length === 1 && found[0] === expectedHsts,
         "every document carries the API's Strict-Transport-Security: max-age=31536000; includeSubDomains, no preload",
         `documents: ${found.join(' | ')}; the API: ${apiStrictTransport ?? '(not asked)'}`);
+}
+
+/**
+ * A game page asked for by anything but a browser is AWS WAF's challenge, and no game: a 202 that names
+ * itself in a header (ADR 0119). Asked for as a browser asks, since the challenge's page is sent only to a
+ * request that accepts HTML. What it cannot show is a browser getting through, which a person has to.
+ *
+ * But a search engine's crawler is let by, since the challenge carries no `noindex` and the page does.
+ */
+async function theChallenge() {
+    const r = await get(`/games/${GAME}`, { auth: true, headers: { accept: 'text/html' } });
+    const action = r.headers.get('x-amzn-waf-action');
+    report(r.status === 202 && action === 'challenge', `/games/${GAME} is given to no client that has not answered the challenge`,
+        `${r.status}, x-amzn-waf-action ${action ?? '(none)'}`);
+
+    const crawler = await get(`/games/${GAME}`, { auth: true, headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' } });
+    const robots = crawler.headers.get('x-robots-tag');
+    report(crawler.status === 200 && /noindex/.test(robots ?? ''), 'a search engine\'s crawler is given the page, and its noindex',
+        `${crawler.status}, x-robots-tag ${robots ?? '(none)'}`);
 }
 
 async function cacheBehaviour() {
@@ -551,9 +581,11 @@ async function cacheBehaviour() {
         'route discovery (/__manifest) answers the routes asked for, by paths and version',
         version ? `${discovered.status}, ${discovered.body.slice(0, 40)}` : 'no manifest version in the home page');
 
-    const page = await get(`/games/${GAME}`, { auth: true });
-    const again = await get(`/games/${GAME}`, { auth: true });
-    report(/^(Hit|RefreshHit)$/.test(xcache(again)), `/games/${GAME} is served from the edge on the second request`, `${xcache(page)}, then ${xcache(again)}`);
+    // A page the default behaviour keeps: a game's, or the games page where a game's is challenged.
+    const shared = WHERE.challengesGamePages ? '/games' : `/games/${GAME}`;
+    const page = await get(shared, { auth: true });
+    const again = await get(shared, { auth: true });
+    report(/^(Hit|RefreshHit)$/.test(xcache(again)), `${shared} is served from the edge on the second request`, `${xcache(page)}, then ${xcache(again)}`);
 
     // A shared page's scripts run by the nonce its render drew, which only the header names (ADR 0053).
     // The edge keeps the two together only because it stores them together: anything there that sets,
@@ -561,7 +593,7 @@ async function cacheBehaviour() {
     // the header over the stored body, parts them, and the page runs none of its scripts with nothing in
     // any log. So it is asked of the copies the edge served, one through each behaviour that keeps
     // documents, never of an answer from the origin, which is always whole (#437).
-    for (const [path, copy] of [[`/games/${GAME}`, again], ['/ (the signed-in copy)', flaggedAgain]]) {
+    for (const [path, copy] of [[shared, again], ['/ (the signed-in copy)', flaggedAgain]]) {
         const scripts = scriptsAdmitted(copy.headers.get('content-security-policy'), copy.body);
         report(/^(Hit|RefreshHit)$/.test(xcache(copy)) && scripts.ok,
             `${path}, served from the edge, runs every script by the nonce or hash its own policy names`,
@@ -635,6 +667,7 @@ try {
         await deployedCommit(who.ok);
         await crawlers();
         await cacheHeaders();
+        if (WHERE.challengesGamePages) await theChallenge();
         await cacheBehaviour();
         await writeGuard();
         if (ARGS.includes('--limiter')) await limiter();

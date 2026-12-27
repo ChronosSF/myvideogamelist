@@ -14,7 +14,7 @@ The stacks, split by lifetime, named `Mvgl-<env>-<part>`:
 | `Alerts` | long-lived | the topic the alarms send to, and the owner's email subscription to it (ADR 0080) |
 | `EdgeAlerts` | long-lived, `us-east-1` | the same again, for the edge's alarms, which CloudFront's Region obliges to live there (ADR 0110) |
 | `Migrate` | each release | the task that runs the migration bundle |
-| `Waf` | disposable, `us-east-1` | the web ACL on the distribution, its one rate rule, and the log of what it refuses (ADR 0098) |
+| `Waf` | disposable, `us-east-1` | the web ACL on the distribution, its rate rule, dev's challenge on game pages, and the log of what it refuses (ADR 0098, 0119) |
 | `App` | disposable | the balancer, both services, the distribution in front of the balancer, the DNS alias, the alarms |
 | `EdgeAlarms` | disposable, `us-east-1` | the alarms on the distribution and its viewer-request function (ADR 0110) |
 
@@ -683,9 +683,10 @@ CloudFront section, and `Edge.cs` says it again beside each one. Three things ar
 
 ## The rate rule
 
-One web ACL, `mvgl-<env>-edge`, on the distribution, with one rule, `requests-per-address`: an address that
+One web ACL, `mvgl-<env>-edge`, on the distribution. Its first rule, and production's only one, is
+`requests-per-address`: an address that
 sends more than 300 requests in five minutes, counting everything but `/assets/` and `/__manifest`, is
-answered 429 until it slows down. Everything else is allowed. It is there so that no one address can spend the four IGDB calls a
+answered 429 until it slows down. It is there so that no one address can spend the four IGDB calls a
 second the whole site shares; why 300, and everything else about it, is ADR 0098, and the arithmetic is
 beside `RequestsPerFiveMinutes` in `src/Infra/WafStack.cs`.
 
@@ -729,12 +730,13 @@ beside `RequestsPerFiveMinutes` in `src/Infra/WafStack.cs`.
   aws wafv2 get-rate-based-statement-managed-keys --profile mvgl-dev --region us-east-1 --scope CLOUDFRONT --web-acl-name mvgl-dev-edge --web-acl-id <id> --rule-name requests-per-address
   ```
 - **It costs about $6 a month awake**: $5 for the ACL and $1 for the rule, prorated by the hour, and $0.60 a
-  million requests. Nothing parked.
+  million requests. Nothing parked. Dev's second rule is $1 more ([below](#the-challenge-on-game-pages)). From
+  1 February 2027 AWS charges about $7.30 a month for the distribution instead of for the ACL and its rules.
 - **No alarm yet.** WAF reports a CloudFront ACL's metrics in `us-east-1`, where `EdgeAlerts`' topic now is
   (ADR 0110), so one would send there and cost what each of the edge's alarms does.
 
 **Proving it, on the resume after it first deploys.** `scripts/dev-check.mjs` with the profile signed in
-checks that the distribution names the ACL, that the ACL holds the one rule and that it logs. Then a burst
+checks that the distribution names the ACL, that the ACL holds the rules it should and that it logs. Then a burst
 from one address, best from AWS CloudShell so that your own address keeps browsing: it is refused for up to
 five minutes after the burst stops. With a made-up pair, every answer is a 401 while the door is on (a 200
 once it is off) until the rule trips, and a 429 after, which shows the rule and that it counts before the
@@ -754,6 +756,40 @@ which. After the next `park`, no web ACL is left:
 
 ```bash
 aws wafv2 list-web-acls --scope CLOUDFRONT --region us-east-1 --profile mvgl-dev
+```
+
+## The challenge on game pages
+
+Dev's web ACL holds a second rule, `challenge-game-pages`: a game page opened as a document, `/games/{id}` or
+its `/yours`, is given to a browser that has answered AWS WAF's silent challenge in the last day, and to
+Google's, Bing's and Apple's crawlers by name, so that they read its `noindex`. Anything else is answered 202
+with no game. It is there because dev is crawled from hundreds of addresses at once, which
+the rate rule cannot see, and each page costs three IGDB calls. Why, and what it does not stop, is ADR 0119.
+
+- **Dev alone.** `Site.ChallengesGamePages` is off wherever the site is indexable, since a search engine is
+  answered with the challenge too.
+- **Moves inside the site, the API and every other page are outside it.** So is the `.data` of a game page, which
+  is what to ask for from a script: `curl https://dev.myvideogamelist.net/games/1942.data`.
+- **It is deployed by hand**, like the rate rule and with the same command, after a Deploy dev run whose privacy
+  page names the cookie it sets, `aws-waf-token`:
+
+  ```bash
+  cdk deploy Mvgl-dev-Waf --exclusively --profile mvgl-dev -c env=dev
+  ```
+
+- **To take it off**, make `ChallengesGamePages` false in `src/Infra/Site.cs` and in `scripts/site.mjs`, and
+  deploy the same way.
+
+**Proving it.** `scripts/dev-check.mjs` checks that a client that is not a browser is refused a game page, and
+that one naming itself Googlebot is given it with its `noindex`. Then open one yourself in a private window:
+the game should appear after a moment, with an `aws-waf-token` cookie, and moving from the home page to a game
+should show no pause at all. Whether the crawl has stopped is in the IGDB
+calls, which should fall within minutes. In CloudWatch Logs Insights, in `eu-central-1`, on `/mvgl/dev/api`:
+
+```text
+filter Category = "MyVideoGameList.Server.Observability.IgdbCalls"
+| stats count(*) as calls, sum(State.Outcome = "refused") as refused by datefloor(@timestamp, 1h) as hour
+| sort hour asc
 ```
 
 ## Alarms
@@ -1080,8 +1116,8 @@ with the profile signed in, the one ECS runs), the crawler headers, `SITE_URL`, 
 route's `Cache-Control`, where the cache hits and where it never may, that a 404 is a 404, and
 that the write guard survives the edge. `--alb <dns name>` adds the check that the balancer does
 not answer directly. With the `mvgl-dev` profile signed in it first asks AWS whether the web ACL is
-on the distribution, and last whether the run itself stayed under half the rate rule's limit; it
-sends 45 requests the rule counts with the pair, and 44 of an open site.
+on the distribution with the rules it should hold, and last whether the run itself stayed under half the
+rate rule's limit; it sends 47 requests the rule counts with the pair, and 46 of an open site.
 
 ## Things that will bite you
 

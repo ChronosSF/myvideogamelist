@@ -43,6 +43,13 @@ public sealed record Site(string Env)
     /// </summary>
     public bool Indexable => IsProduction;
 
+    /// <summary>
+    /// Whether the web ACL has a browser prove it runs scripts before it is given a game page (ADR 0119).
+    /// Only where nothing is to be indexed: the challenge lets a search engine's crawler by on its name alone,
+    /// which is enough to tell it <c>noindex</c> and not enough to keep an indexable site open to it.
+    /// </summary>
+    public bool ChallengesGamePages => !Indexable;
+
     /// <summary>The Cloud Map private namespace the SSR server finds the API through.</summary>
     public string InternalDomain => $"{Prefix}.internal";
 

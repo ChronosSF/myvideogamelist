@@ -139,7 +139,12 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   deployed, and the smoke test, `resume` and `dev-check` read that rather than assume (ADR 0101). See `docs/decisions/0044-*`, `0046-*` and `infra/README.md`.
   **The distribution's web ACL is `Mvgl-<env>-Waf`, in `us-east-1`, which the pipeline never deploys**:
   `resume` makes it before `App`, which reads its ARN when it deploys and fails without it, and `park`
-  destroys it after. A change to its one rate rule is deployed by hand. See `docs/decisions/0098-*`.
+  destroys it after. A change to its rules is deployed by hand. See `docs/decisions/0098-*`. On dev it
+  holds two: the rate rule, and a silent challenge on a game page opened as a document (ADR 0119), so
+  **`curl`, a script or a link preview gets a 202 and no game from `/games/{id}` on dev**, by design; ask for
+  `/games/{id}.data` or the API instead. `Site.ChallengesGamePages` keeps it off an indexable site; its pattern
+  must never match a `.data`, which cannot run it; and a search engine's crawler is let by on its name, because
+  the 202 carries no `noindex` and the page does.
 
 - **Production is the same stacks, and one workflow deploys both.** `-c env=prod` synthesises what dev
   has, in the production account, less `Dns`: the domain's zone was made by hand and is looked up, never

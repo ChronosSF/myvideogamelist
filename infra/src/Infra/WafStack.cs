@@ -7,10 +7,12 @@ namespace Infra;
 
 /// <summary>
 /// The web ACL on the distribution, alone in a stack in <c>us-east-1</c>, the only Region a CloudFront
-/// web ACL can be made in. It holds one rule: an address that sends more than
+/// web ACL can be made in. It holds one rule everywhere: an address that sends more than
 /// <see cref="RequestsPerFiveMinutes"/> requests the rule counts in five minutes is answered 429 until it
 /// slows down, so that no one address can spend the four IGDB calls a second the whole site shares
-/// (ADR 0098). Everything else is allowed.
+/// (ADR 0098). Where <see cref="Site.ChallengesGamePages"/> it holds a second, for the crawler that comes
+/// from hundreds of addresses: a game page is given only to a browser that has answered a silent
+/// challenge (ADR 0119). Everything else is allowed.
 /// </summary>
 /// <remarks>
 /// A stack of its own, beside <c>EdgeCert</c> rather than in it, because it bills by the hour and
@@ -66,6 +68,35 @@ public sealed class WafStack : Stack
     /// </summary>
     public const string UncountedPath = "/__manifest";
 
+    /// <summary>The challenge's name, and the name of its metrics, the <c>Rule</c> dimension.</summary>
+    public const string ChallengeRuleName = "challenge-game-pages";
+
+    /// <summary>
+    /// The paths the challenge is for: a game page's two tabs, as documents. Anchored at both ends, because
+    /// a move inside the site asks for <c>/games/12.data</c>, and a <c>fetch</c> cannot run a challenge: it
+    /// would be handed a 202 with nothing in it, and the page would fail (ADR 0119 §2).
+    /// </summary>
+    /// <remarks>
+    /// Matched once the path is decoded and in lower case, and with any slashes after it, because React Router
+    /// serves <c>/Games/%31%32//</c> as it serves <c>/games/12</c>. The digits are all an id can be: the page's
+    /// loader answers any other spelling of a number with a 404.
+    /// </remarks>
+    public const string ChallengedPaths = "^/games/[0-9]+(/yours)?/*$";
+
+    /// <summary>
+    /// The crawlers the challenge lets by, by the name each gives in <c>User-Agent</c>, in lower case. The
+    /// challenge's 202 is made at the edge and carries no <c>noindex</c>, so a search engine held at it would
+    /// never be told that the page is not for its index, and could list the address (ADR 0119 §4).
+    /// </summary>
+    public const string SearchCrawlers = "(googlebot|bingbot|applebot)/";
+
+    /// <summary>
+    /// How long a browser that answered is not asked again, in seconds: a day. AWS WAF's default is five
+    /// minutes, and its range is five minutes to three days. A crawler that can answer once can answer
+    /// again, so a short time would cost only readers (ADR 0119 §3).
+    /// </summary>
+    public const int ChallengeImmunitySeconds = 86_400;
+
     private const string ResponseBodyKey = "rate-limited";
 
     /// <summary>What the refusal's <c>Retry-After</c> says, in seconds.</summary>
@@ -101,7 +132,9 @@ public sealed class WafStack : Stack
             Name = site.WebAclName,
             // AWS WAF's pattern for a description admits letters, digits, spaces and + = : # @ / - , . and
             // nothing else: no parentheses, no apostrophe.
-            Description = $"One rate-based rule for {site.Host}, ADR 0098",
+            Description = site.ChallengesGamePages
+                ? $"A rate-based rule and a challenge on game pages for {site.Host}, ADR 0098 and 0119"
+                : $"One rate-based rule for {site.Host}, ADR 0098",
             Scope = "CLOUDFRONT",
             DefaultAction = new CfnWebACL.DefaultActionProperty { Allow = new CfnWebACL.AllowActionProperty() },
             VisibilityConfig = Visibility(site.WebAclName),
@@ -113,69 +146,7 @@ public sealed class WafStack : Stack
                     Content = ResponseBody,
                 },
             },
-            Rules = new object[]
-            {
-                new CfnWebACL.RuleProperty
-                {
-                    Name = RuleName,
-                    Priority = 0,
-                    Action = new CfnWebACL.RuleActionProperty
-                    {
-                        Block = new CfnWebACL.BlockActionProperty
-                        {
-                            // 429, not AWS WAF's 403: a 403 says "you may not", which is not true, and
-                            // the client knows a 429 for what it is (ADR 0098 §4).
-                            CustomResponse = new CfnWebACL.CustomResponseProperty
-                            {
-                                ResponseCode = 429,
-                                CustomResponseBodyKey = ResponseBodyKey,
-                                // So that the client waits rather than asking again within seconds: the
-                                // navbar's search holds for a 429's Retry-After, up to its own thirty
-                                // seconds, and five without one. A minute is a guess at how soon the rate
-                                // falls back under the limit; AWS says only that it checks every ten.
-                                ResponseHeaders = new object[]
-                                {
-                                    new CfnWebACL.CustomHTTPHeaderProperty { Name = "Retry-After", Value = RetryAfterSeconds },
-                                },
-                            },
-                        },
-                    },
-                    Statement = new CfnWebACL.StatementProperty
-                    {
-                        RateBasedStatement = new CfnWebACL.RateBasedStatementProperty
-                        {
-                            Limit = RequestsPerFiveMinutes,
-                            EvaluationWindowSec = WindowSeconds,
-                            // The address the request came from, never X-Forwarded-For: the viewer
-                            // writes that header, so keying on it would let every request choose its
-                            // own bucket. With the ACL on the distribution itself, that address is the
-                            // one that connected to CloudFront: the viewer's, or their network's. AWS
-                            // does not say so in as many words; the next resume's burst shows it
-                            // (ADR 0098 §5).
-                            AggregateKeyType = "IP",
-                            // Every request but the bundles and the route manifest.
-                            ScopeDownStatement = new CfnWebACL.StatementProperty
-                            {
-                                NotStatement = new CfnWebACL.NotStatementProperty
-                                {
-                                    Statement = new CfnWebACL.StatementProperty
-                                    {
-                                        OrStatement = new CfnWebACL.OrStatementProperty
-                                        {
-                                            Statements = new object[]
-                                            {
-                                                PathIs("STARTS_WITH", UncountedPrefix),
-                                                PathIs("EXACTLY", UncountedPath),
-                                            },
-                                        },
-                                    },
-                                },
-                            },
-                        },
-                    },
-                    VisibilityConfig = Visibility(RuleName),
-                },
-            },
+            Rules = site.ChallengesGamePages ? new object[] { RateRule(), ChallengeRule() } : new object[] { RateRule() },
         });
 
         // What the rule refused, for two weeks or until a park, whichever comes first: AWS WAF keeps its
@@ -215,7 +186,8 @@ public sealed class WafStack : Stack
                 new CfnLoggingConfiguration.FieldToMatchProperty { QueryString = new Dictionary<string, object>() },
             },
             // Only what a rule blocked or counted: an allowed request is the site working, and logging
-            // every one would cost more than the ACL does.
+            // every one would cost more than the ACL does. Nor a challenge, which a crawler is handed by the
+            // hundred thousand a day; the rule's metrics count them (ADR 0119 §5).
             LoggingFilter = new Dictionary<string, object>
             {
                 ["DefaultBehavior"] = "DROP",
@@ -243,6 +215,134 @@ public sealed class WafStack : Stack
         _ = new CfnOutput(this, "WebAclArn", new CfnOutputProps { Value = acl.AttrArn });
     }
 
+    /// <summary>
+    /// An address past the limit is answered 429 (ADR 0098). First, because a challenge a client has not
+    /// answered ends the evaluation there: behind it, a flood of unanswered challenges would never be counted.
+    /// </summary>
+    private static CfnWebACL.RuleProperty RateRule() => new()
+    {
+        Name = RuleName,
+        Priority = 0,
+        Action = new CfnWebACL.RuleActionProperty
+        {
+            Block = new CfnWebACL.BlockActionProperty
+            {
+                // 429, not AWS WAF's 403: a 403 says "you may not", which is not true, and
+                // the client knows a 429 for what it is (ADR 0098 §4).
+                CustomResponse = new CfnWebACL.CustomResponseProperty
+                {
+                    ResponseCode = 429,
+                    CustomResponseBodyKey = ResponseBodyKey,
+                    // So that the client waits rather than asking again within seconds: the
+                    // navbar's search holds for a 429's Retry-After, up to its own thirty
+                    // seconds, and five without one. A minute is a guess at how soon the rate
+                    // falls back under the limit; AWS says only that it checks every ten.
+                    ResponseHeaders = new object[]
+                    {
+                        new CfnWebACL.CustomHTTPHeaderProperty { Name = "Retry-After", Value = RetryAfterSeconds },
+                    },
+                },
+            },
+        },
+        Statement = new CfnWebACL.StatementProperty
+        {
+            RateBasedStatement = new CfnWebACL.RateBasedStatementProperty
+            {
+                Limit = RequestsPerFiveMinutes,
+                EvaluationWindowSec = WindowSeconds,
+                // The address the request came from, never X-Forwarded-For: the viewer
+                // writes that header, so keying on it would let every request choose its
+                // own bucket. With the ACL on the distribution itself, that address is the
+                // one that connected to CloudFront: the viewer's, or their network's. AWS
+                // does not say so in as many words; the next resume's burst shows it
+                // (ADR 0098 §5).
+                AggregateKeyType = "IP",
+                // Every request but the bundles and the route manifest.
+                ScopeDownStatement = new CfnWebACL.StatementProperty
+                {
+                    NotStatement = new CfnWebACL.NotStatementProperty
+                    {
+                        Statement = new CfnWebACL.StatementProperty
+                        {
+                            OrStatement = new CfnWebACL.OrStatementProperty
+                            {
+                                Statements = new object[]
+                                {
+                                    PathIs("STARTS_WITH", UncountedPrefix),
+                                    PathIs("EXACTLY", UncountedPath),
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        VisibilityConfig = Visibility(RuleName),
+    };
+
+    /// <summary>
+    /// A game page asked for as a document is given to a browser that holds a token from AWS WAF's silent
+    /// challenge, and any other client but a search engine's crawler is answered with the challenge, a 202,
+    /// instead (ADR 0119).
+    /// </summary>
+    /// <remarks>
+    /// Whatever the method. AWS says to challenge only a <c>GET</c>, since nothing else can run what it is
+    /// answered with, but no browser asks for a game page any other way, and a <c>HEAD</c> costs the same three
+    /// IGDB calls. A token still good is not a verdict, as a rule's match usually is: AWS WAF goes on to
+    /// whatever rules follow, and allows the request when none objects.
+    /// </remarks>
+    private static CfnWebACL.RuleProperty ChallengeRule() => new()
+    {
+        Name = ChallengeRuleName,
+        Priority = 1,
+        Action = new CfnWebACL.RuleActionProperty { Challenge = new CfnWebACL.ChallengeActionProperty() },
+        ChallengeConfig = new CfnWebACL.ChallengeConfigProperty
+        {
+            ImmunityTimeProperty = new CfnWebACL.ImmunityTimePropertyProperty { ImmunityTime = ChallengeImmunitySeconds },
+        },
+        Statement = new CfnWebACL.StatementProperty
+        {
+            AndStatement = new CfnWebACL.AndStatementProperty
+            {
+                Statements = new object[]
+                {
+                    new CfnWebACL.StatementProperty
+                    {
+                        RegexMatchStatement = new CfnWebACL.RegexMatchStatementProperty
+                        {
+                            FieldToMatch = new CfnWebACL.FieldToMatchProperty { UriPath = new Dictionary<string, object>() },
+                            RegexString = ChallengedPaths,
+                            TextTransformations = Transformed("URL_DECODE", "LOWERCASE"),
+                        },
+                    },
+                    new CfnWebACL.StatementProperty
+                    {
+                        NotStatement = new CfnWebACL.NotStatementProperty
+                        {
+                            Statement = new CfnWebACL.StatementProperty
+                            {
+                                RegexMatchStatement = new CfnWebACL.RegexMatchStatementProperty
+                                {
+                                    FieldToMatch = new CfnWebACL.FieldToMatchProperty
+                                    {
+                                        SingleHeader = new Dictionary<string, object> { ["Name"] = "user-agent" },
+                                    },
+                                    RegexString = SearchCrawlers,
+                                    TextTransformations = Transformed("LOWERCASE"),
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        VisibilityConfig = Visibility(ChallengeRuleName),
+    };
+
+    /// <summary>What is done to the part of a request a rule reads, in this order, before it is matched.</summary>
+    private static object[] Transformed(params string[] types) =>
+        [.. types.Select((type, i) => new CfnWebACL.TextTransformationProperty { Priority = i, Type = type })];
+
     /// <summary>A request whose path, as sent, matches <paramref name="value"/> in the way <paramref name="how"/> says.</summary>
     private static CfnWebACL.StatementProperty PathIs(string how, string value) => new()
     {
@@ -251,7 +351,7 @@ public sealed class WafStack : Stack
             FieldToMatch = new CfnWebACL.FieldToMatchProperty { UriPath = new Dictionary<string, object>() },
             PositionalConstraint = how,
             SearchString = value,
-            TextTransformations = new object[] { new CfnWebACL.TextTransformationProperty { Priority = 0, Type = "NONE" } },
+            TextTransformations = Transformed("NONE"),
         },
     };
 

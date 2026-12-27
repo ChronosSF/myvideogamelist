@@ -6,7 +6,7 @@ import { pageMeta, siteConfig } from '@/lib/seo';
 import type { Route } from './+types/PrivacyPage';
 
 /** When the policy last changed. Change it with the words: it is how a reader tells that they moved. */
-const UPDATED = '1 December 2026';
+const UPDATED = '27 December 2026';
 
 const H2 = 'type-title text-xl text-fg-strong mt-10 mb-3';
 const P = 'text-fg-soft leading-relaxed mb-3';
@@ -47,12 +47,13 @@ export function meta({ loaderData }: Route.MetaArgs) {
  * 0074), the look's copy in the browser (ADR 0082), the image hosts in `IMAGE_SOURCES` (ADR 0056), the
  * trailer loaded on request (`TrailerPlayer`), the two emails and what a bounce does (ADR 0088 to 0091),
  * the sign-up check (ADR 0092), signing in with Google or Discord and their two short-lived cookies (ADR 0113,
- * 0114), reports
+ * 0114), the check before a game page and its cookie (ADR 0119), reports
  * and what an admin may withdraw (ADR 0076), the community floors
  * (ADR 0094), a profile private by default (ADR 0025), and the log groups' and backups' retention in
  * `infra/`.
  *
- * *If you joined during the trial* is the trial's promise, and goes once its accounts have moved.
+ * *If you joined during the trial* is the trial's promise, and goes once its accounts have moved. The check
+ * before a game page is the trial site's alone, so what this page says of it goes when the trial does.
  */
 export default function PrivacyPage() {
     return (
@@ -71,7 +72,10 @@ export default function PrivacyPage() {
                         <li>We don&rsquo;t sell your data, show ads or use analytics.</li>
                         <li>Your profile and your reviews are private until you make them public.</li>
                         <li>You can download everything you have entered, or delete your account, at any time.</li>
-                        <li>Our cookies only keep you signed in.</li>
+                        <li>
+                            Our cookies only keep you signed in and, during the trial, tell your browser from an
+                            automated program.
+                        </li>
                         <li>Questions about your data go to {CONTACT}.</li>
                     </ul>
 
@@ -191,6 +195,13 @@ export default function PrivacyPage() {
                         your password. Both go as soon as you are signed in.
                     </p>
                     <p className={P}>
+                        During the trial, opening a game page may have your browser run a quick automatic check, so
+                        that automated programs can&rsquo;t slow the site down for everybody. Amazon Web Services runs
+                        it for us. It leaves one more cookie, <code className={NAME}>aws-waf-token</code>, which says
+                        that your browser passed, with some technical details about the browser but nothing that says
+                        who you are. We don&rsquo;t use it for anything else.
+                    </p>
+                    <p className={P}>
                         Your browser also keeps <code className={NAME}>mvgl-look</code>, your account&rsquo;s colours
                         and background pattern, so that pages appear in them straight away. It stays after you sign
                         out and is removed when you delete your account.
@@ -266,7 +277,8 @@ export default function PrivacyPage() {
                         <li>
                             <strong className={LEAD}>Our legitimate interest</strong> in keeping the site safe and
                             working, and in knowing roughly how many people use it: the logs, the sign-in limits, the
-                            sign-up check, backups, reports, visit counts and the members&rsquo; figures.
+                            sign-up check, the check before a game page, backups, reports, visit counts and the
+                            members&rsquo; figures.
                         </li>
                     </ul>
                     <p className={P}>We do not profile you, and no decision about you is made automatically.</p>
