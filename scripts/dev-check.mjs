@@ -37,9 +37,9 @@
  * profile those checks are skipped, and the run says so. Every request this script sends through the
  * distribution is counted, and when the rule's limit is known the last check
  * is that the run stayed under half of it, which leaves the rest for whoever runs it to browse with
- * from the same address. Behind basic auth a run sends 46 such requests with the pair, 57 with
- * --limiter, and 9 without; of an open site, 45, or 56 with --limiter. Production's is the same with the
- * pair, where www takes the place of the challenge, and one more without.
+ * from the same address. Behind basic auth a run sends 47 such requests with the pair, 58 with
+ * --limiter, and 9 without; of an open site, 46, or 57 with --limiter. Production's has www to ask about
+ * and no challenge: one fewer, and one more without the pair.
  *
  * Where a game page is behind the web ACL's challenge (ADR 0119) this script is refused one, not being a
  * browser. So it checks that it is, reads the page's cache policy from the .data a move inside the site
@@ -513,12 +513,19 @@ async function cacheHeaders() {
  * A game page asked for by anything but a browser is AWS WAF's challenge, and no game: a 202 that names
  * itself in a header (ADR 0119). Asked for as a browser asks, since the challenge's page is sent only to a
  * request that accepts HTML. What it cannot show is a browser getting through, which a person has to.
+ *
+ * But a search engine's crawler is let by, since the challenge carries no `noindex` and the page does.
  */
 async function theChallenge() {
     const r = await get(`/games/${GAME}`, { auth: true, headers: { accept: 'text/html' } });
     const action = r.headers.get('x-amzn-waf-action');
     report(r.status === 202 && action === 'challenge', `/games/${GAME} is given to no client that has not answered the challenge`,
         `${r.status}, x-amzn-waf-action ${action ?? '(none)'}`);
+
+    const crawler = await get(`/games/${GAME}`, { auth: true, headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' } });
+    const robots = crawler.headers.get('x-robots-tag');
+    report(crawler.status === 200 && /noindex/.test(robots ?? ''), 'a search engine\'s crawler is given the page, and its noindex',
+        `${crawler.status}, x-robots-tag ${robots ?? '(none)'}`);
 }
 
 async function cacheBehaviour() {

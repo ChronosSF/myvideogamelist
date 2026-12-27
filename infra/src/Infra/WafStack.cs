@@ -76,7 +76,19 @@ public sealed class WafStack : Stack
     /// a move inside the site asks for <c>/games/12.data</c>, and a <c>fetch</c> cannot run a challenge: it
     /// would be handed a 202 with nothing in it, and the page would fail (ADR 0119 §2).
     /// </summary>
-    public const string ChallengedPaths = "^/games/[0-9]+(/yours)?/?$";
+    /// <remarks>
+    /// Matched once the path is decoded and in lower case, and with any slashes after it, because React Router
+    /// serves <c>/Games/%31%32//</c> as it serves <c>/games/12</c>. The digits are all an id can be: the page's
+    /// loader answers any other spelling of a number with a 404.
+    /// </remarks>
+    public const string ChallengedPaths = "^/games/[0-9]+(/yours)?/*$";
+
+    /// <summary>
+    /// The crawlers the challenge lets by, by the name each gives in <c>User-Agent</c>, in lower case. The
+    /// challenge's 202 is made at the edge and carries no <c>noindex</c>, so a search engine held at it would
+    /// never be told that the page is not for its index, and could list the address (ADR 0119 §4).
+    /// </summary>
+    public const string SearchCrawlers = "(googlebot|bingbot|applebot)/";
 
     /// <summary>
     /// How long a browser that answered is not asked again, in seconds: a day. AWS WAF's default is five
@@ -270,12 +282,14 @@ public sealed class WafStack : Stack
 
     /// <summary>
     /// A game page asked for as a document is given to a browser that holds a token from AWS WAF's silent
-    /// challenge, and any other client is answered with the challenge, a 202, instead (ADR 0119).
+    /// challenge, and any other client but a search engine's crawler is answered with the challenge, a 202,
+    /// instead (ADR 0119).
     /// </summary>
     /// <remarks>
-    /// <c>GET</c> alone, as AWS asks: nothing else can run what it is answered with. A token still good is
-    /// not a verdict, as a rule's match usually is: AWS WAF goes on to whatever rules follow, and allows the
-    /// request when none objects.
+    /// Whatever the method. AWS says to challenge only a <c>GET</c>, since nothing else can run what it is
+    /// answered with, but no browser asks for a game page any other way, and a <c>HEAD</c> costs the same three
+    /// IGDB calls. A token still good is not a verdict, as a rule's match usually is: AWS WAF goes on to
+    /// whatever rules follow, and allows the request when none objects.
     /// </remarks>
     private static CfnWebACL.RuleProperty ChallengeRule() => new()
     {
@@ -294,21 +308,29 @@ public sealed class WafStack : Stack
                 {
                     new CfnWebACL.StatementProperty
                     {
-                        ByteMatchStatement = new CfnWebACL.ByteMatchStatementProperty
-                        {
-                            FieldToMatch = new CfnWebACL.FieldToMatchProperty { Method = new Dictionary<string, object>() },
-                            PositionalConstraint = "EXACTLY",
-                            SearchString = "GET",
-                            TextTransformations = AsSent(),
-                        },
-                    },
-                    new CfnWebACL.StatementProperty
-                    {
                         RegexMatchStatement = new CfnWebACL.RegexMatchStatementProperty
                         {
                             FieldToMatch = new CfnWebACL.FieldToMatchProperty { UriPath = new Dictionary<string, object>() },
                             RegexString = ChallengedPaths,
-                            TextTransformations = AsSent(),
+                            TextTransformations = Transformed("URL_DECODE", "LOWERCASE"),
+                        },
+                    },
+                    new CfnWebACL.StatementProperty
+                    {
+                        NotStatement = new CfnWebACL.NotStatementProperty
+                        {
+                            Statement = new CfnWebACL.StatementProperty
+                            {
+                                RegexMatchStatement = new CfnWebACL.RegexMatchStatementProperty
+                                {
+                                    FieldToMatch = new CfnWebACL.FieldToMatchProperty
+                                    {
+                                        SingleHeader = new Dictionary<string, object> { ["Name"] = "user-agent" },
+                                    },
+                                    RegexString = SearchCrawlers,
+                                    TextTransformations = Transformed("LOWERCASE"),
+                                },
+                            },
                         },
                     },
                 },
@@ -317,8 +339,9 @@ public sealed class WafStack : Stack
         VisibilityConfig = Visibility(ChallengeRuleName),
     };
 
-    /// <summary>No transformation: a request is matched as it was sent.</summary>
-    private static object[] AsSent() => [new CfnWebACL.TextTransformationProperty { Priority = 0, Type = "NONE" }];
+    /// <summary>What is done to the part of a request a rule reads, in this order, before it is matched.</summary>
+    private static object[] Transformed(params string[] types) =>
+        [.. types.Select((type, i) => new CfnWebACL.TextTransformationProperty { Priority = i, Type = type })];
 
     /// <summary>A request whose path, as sent, matches <paramref name="value"/> in the way <paramref name="how"/> says.</summary>
     private static CfnWebACL.StatementProperty PathIs(string how, string value) => new()
@@ -328,7 +351,7 @@ public sealed class WafStack : Stack
             FieldToMatch = new CfnWebACL.FieldToMatchProperty { UriPath = new Dictionary<string, object>() },
             PositionalConstraint = how,
             SearchString = value,
-            TextTransformations = AsSent(),
+            TextTransformations = Transformed("NONE"),
         },
     };
 

@@ -937,6 +937,19 @@ describe('GamePage caching', () => {
         expect(await policyFor(503)).toBe(PRIVATE_NO_STORE);
     });
 
+    it('is one page for one game: an id is digits, and any other spelling of the number is a 404', async () => {
+        // `Number` reads every one of these, and each was a game page of its own at the edge, outside the check
+        // the edge makes before one (ADR 0119).
+        const asked = vi.fn(async () => new Response('nope', { status: 500 }));
+        vi.stubGlobal('fetch', asked);
+
+        for (const id of ['12.0', '0xC', '1e1', '+12', ' 12', '-12', '']) {
+            const thrown = await loader({ ...args, params: { id } }).catch((error: unknown) => error) as Response;
+            expect(thrown.status, id).toBe(404);
+        }
+        expect(asked).not.toHaveBeenCalled();
+    });
+
     it('lets nothing store a failure that was not a Response at all', () => {
         expect(policyOf({})).toBe(PRIVATE_NO_STORE);
     });

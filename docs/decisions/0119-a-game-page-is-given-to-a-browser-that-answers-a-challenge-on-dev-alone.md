@@ -36,6 +36,10 @@ challenge on game pages"). Adds a second rule to the web ACL of
     the script found out about the browser, which AWS calls "non-unique" and says "can't be mapped to an
     individual human being".
   - The time a token is good for is 300 seconds unless said otherwise, and at most 259,200.
+  - The action can add to the request it lets through, and to nothing it answers with. A site that uses it,
+    asked on the same day, answered a 202 with no `X-Robots-Tag` and no robots `meta` in the page.
+- **What a search engine makes of a 202**, by Google's guide: it waits a while for the content, then passes on
+  whatever it received. Its guide to `noindex` says a page it cannot reach can still be listed.
   - **The price:** $1 a month a rule and $0.40 a million challenges served, beside 0098's $5 and $0.60 a
     million requests. From 1 February 2027 AWS charges $0.01 an hour for the distribution an ACL protects,
     about $7.30 a month, and the same $0.60, and nothing for the ACL, its rules or a challenge.
@@ -56,27 +60,44 @@ cost one, and every other public page none. If the crawl moves there, the rule's
 
 ### 2. A document alone: never `.data`, and never the API
 
-The pattern is `^/games/[0-9]+(/yours)?/?$` and the method `GET`. A move inside the site asks for
+The pattern is `^/games/[0-9]+(/yours)?/*$`. A move inside the site asks for
 `/games/12.data` with `fetch`, which cannot run a challenge: it would be handed a 202 with nothing in it, and
 the page would fail for a reader who came in by the home page and so holds no token. The pattern is anchored
 at both ends for that reason, and `/api/` is outside it for the same one.
 
-**So the rule can be walked around**, by a crawler that asks for the `.data`, or that runs a browser. It is
-the cheapest thing that stops the crawl there is, not the strongest thing AWS sells.
+**Every spelling the page answers to is behind it.** React Router decodes a path and ignores its case and the
+slashes after it, so the pattern is matched once the path is decoded and in lower case. The page's loader used
+to read its id with `Number`, which takes `12.0`, `0xC` and `1e1` too; it takes digits alone now, and any other
+spelling is a 404 that asks IGDB nothing.
+
+**Whatever the method**, though AWS says to challenge only a `GET`. Its reason is that nothing else can run the
+challenge, and no browser asks for a game page any other way, while a `HEAD` runs the page's loader and costs the
+same three calls.
+
+**The rule can still be walked around**, by a crawler that asks for the `.data`, that runs a browser, or that
+calls itself a search engine (§4). It is the cheapest thing that stops the crawl there is, not the strongest
+thing AWS sells.
 
 ### 3. An answer is good for a day
 
 Not AWS's five minutes. A crawler able to answer once is able to answer again, so a short time would hold
 nobody but a reader opening games from a search engine all evening.
 
-### 4. Only where nothing is to be indexed
+### 4. Only where nothing is to be indexed, and a search engine is let by to be told so
 
-`Site.ChallengesGamePages` is `!Site.Indexable`: dev, and not production. A search engine's crawler is
-answered with the challenge as anything else is, and production's game pages are there to be found
-([0036](0036-what-a-crawler-is-told.md), [0069](0069-a-crawler-is-told-what-is-ours.md)). Dev
-already tells every crawler `noindex`, so it loses nothing it wanted. Production needs a rule that lets the
-search engines by, which #446 is still open for; Bot Control's common level, which verifies the ones it
-knows, is the first thing to look at, and is within the request price from 1 February 2027.
+`Site.ChallengesGamePages` is `!Site.Indexable`: dev, and not production, whose game pages are there to be
+found ([0036](0036-what-a-crawler-is-told.md), [0069](0069-a-crawler-is-told-what-is-ours.md)).
+
+**Dev keeps itself out of an index by answering `noindex`, and the challenge does not carry it.** A crawler held
+at the 202 is in the place 0036 warns of: never told, and free to list the address. So a client that calls
+itself `Googlebot`, `bingbot` or `Applebot` is given the page, whose `X-Robots-Tag` tells it. Google's guide and
+Apple's both say they read that header; Bing's was not read for this.
+
+**A name is all it goes by**, and anything can give one. Accepted on dev: nine in 500 of the crawl gave one of
+the three, all of them Applebot, and a crawler that took to lying would show in the IGDB calls. It is not good
+enough for production, which has to let the real ones by and nothing else, and which #446 is still open for. Bot
+Control's common level, which verifies the ones it knows, is the first thing to look at there, and is within the
+request price from 1 February 2027.
 
 `scripts/site.mjs` restates the member, and CI holds it to each synthesis (`check-site.mjs`).
 
@@ -114,8 +135,10 @@ every environment, so that paragraph goes when the trial does, with *If you join
   the challenge. Links to every other page keep theirs.
 - **A game page on dev needs scripts.** A reader with them off, who could read the server's render before, is
   held at the challenge.
-- **`dev-check.mjs` cannot open a game page**, not being a browser. It checks that it is refused one, reads the
-  page's cache policy from its `.data`, and asks what the edge does with a shared page of `/games`. That a
-  browser gets through is for a person to see.
+- **`dev-check.mjs` cannot open a game page**, not being a browser. It checks that it is refused one, and that a
+  client calling itself Googlebot is given one with its `noindex`. It reads the page's cache policy
+  from its `.data`, and asks what the edge does with a shared page of `/games`. That a browser gets through is
+  for a person to see.
+- **`/games/12.0` and its like are 404s**, in every environment, where they were second addresses for a game.
 - **Awake, dev costs about $1 a month more**, and $0.40 for each million pages the crawl goes on asking for:
   at late December's rate of some 200,000 a day, about $2.40.

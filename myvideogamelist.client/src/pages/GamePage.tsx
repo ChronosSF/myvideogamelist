@@ -108,7 +108,9 @@ export const handle: PagePatternHandle = { pagePattern: 'foot' };
  * which the browser's own request replaces once the page has hydrated.
  */
 export async function loader({ params, context }: Route.LoaderArgs) {
-    const id = Number(params.id);
+    // Digits alone, as every link of ours writes an id. `Number` reads `12.0`, `0xC` and `1e1` as well, each a
+    // second address for a game, cached apart from its own and outside the check at the edge (ADR 0119).
+    const id = /^[0-9]+$/.test(params.id) ? Number(params.id) : NaN;
 
     // A thrown Response carries its own headers, and `headers` below hands them on. A 404 gets a
     // short shared TTL; a 502 gets none, because caching an upstream failure at the edge outlives

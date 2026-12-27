@@ -761,8 +761,9 @@ aws wafv2 list-web-acls --scope CLOUDFRONT --region us-east-1 --profile mvgl-dev
 ## The challenge on game pages
 
 Dev's web ACL holds a second rule, `challenge-game-pages`: a game page opened as a document, `/games/{id}` or
-its `/yours`, is given to a browser that has answered AWS WAF's silent challenge in the last day, and anything
-else is answered 202 with no game. It is there because dev is crawled from hundreds of addresses at once, which
+its `/yours`, is given to a browser that has answered AWS WAF's silent challenge in the last day, and to
+Google's, Bing's and Apple's crawlers by name, so that they read its `noindex`. Anything else is answered 202
+with no game. It is there because dev is crawled from hundreds of addresses at once, which
 the rate rule cannot see, and each page costs three IGDB calls. Why, and what it does not stop, is ADR 0119.
 
 - **Dev alone.** `Site.ChallengesGamePages` is off wherever the site is indexable, since a search engine is
@@ -779,9 +780,10 @@ the rate rule cannot see, and each page costs three IGDB calls. Why, and what it
 - **To take it off**, make `ChallengesGamePages` false in `src/Infra/Site.cs` and in `scripts/site.mjs`, and
   deploy the same way.
 
-**Proving it.** `scripts/dev-check.mjs` checks that a client that is not a browser is refused a game page. Then
-open one yourself in a private window: the game should appear after a moment, with an `aws-waf-token` cookie, and
-moving from the home page to a game should show no pause at all. Whether the crawl has stopped is in the IGDB
+**Proving it.** `scripts/dev-check.mjs` checks that a client that is not a browser is refused a game page, and
+that one naming itself Googlebot is given it with its `noindex`. Then open one yourself in a private window:
+the game should appear after a moment, with an `aws-waf-token` cookie, and moving from the home page to a game
+should show no pause at all. Whether the crawl has stopped is in the IGDB
 calls, which should fall within minutes. In CloudWatch Logs Insights, in `eu-central-1`, on `/mvgl/dev/api`:
 
 ```text
@@ -1115,7 +1117,7 @@ route's `Cache-Control`, where the cache hits and where it never may, that a 404
 that the write guard survives the edge. `--alb <dns name>` adds the check that the balancer does
 not answer directly. With the `mvgl-dev` profile signed in it first asks AWS whether the web ACL is
 on the distribution with the rules it should hold, and last whether the run itself stayed under half the
-rate rule's limit; it sends 46 requests the rule counts with the pair, and 45 of an open site.
+rate rule's limit; it sends 47 requests the rule counts with the pair, and 46 of an open site.
 
 ## Things that will bite you
 

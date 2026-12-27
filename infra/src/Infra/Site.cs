@@ -45,8 +45,8 @@ public sealed record Site(string Env)
 
     /// <summary>
     /// Whether the web ACL has a browser prove it runs scripts before it is given a game page (ADR 0119).
-    /// Only where nothing is to be indexed: a search engine's crawler, and whatever draws a link's preview,
-    /// is answered with the challenge as any other client is, and would find no game there.
+    /// Only where nothing is to be indexed: the challenge lets a search engine's crawler by on its name alone,
+    /// which is enough to tell it <c>noindex</c> and not enough to keep an indexable site open to it.
     /// </summary>
     public bool ChallengesGamePages => !Indexable;
 

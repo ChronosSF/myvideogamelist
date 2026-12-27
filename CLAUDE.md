@@ -142,8 +142,9 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   destroys it after. A change to its rules is deployed by hand. See `docs/decisions/0098-*`. On dev it
   holds two: the rate rule, and a silent challenge on a game page opened as a document (ADR 0119), so
   **`curl`, a script or a link preview gets a 202 and no game from `/games/{id}` on dev**, by design; ask for
-  `/games/{id}.data` or the API instead. `Site.ChallengesGamePages` keeps it off an indexable site, where it
-  would hold out the search engines, and its pattern must never match a `.data`, which cannot run it.
+  `/games/{id}.data` or the API instead. `Site.ChallengesGamePages` keeps it off an indexable site; its pattern
+  must never match a `.data`, which cannot run it; and a search engine's crawler is let by on its name, because
+  the 202 carries no `noindex` and the page does.
 
 - **Production is the same stacks, and one workflow deploys both.** `-c env=prod` synthesises what dev
   has, in the production account, less `Dns`: the domain's zone was made by hand and is looked up, never
