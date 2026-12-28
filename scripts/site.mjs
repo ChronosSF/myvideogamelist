@@ -14,8 +14,8 @@ const PRODUCTION = 'prod';
  * - `host`: the one name the site answers by (Site.Host).
  * - `redirectedHosts`: the names that only redirect to it, production's www (Site.RedirectedHosts).
  * - `indexable`: whether a crawler may index it, production's alone (Site.Indexable).
- * - `challengesGamePages`: whether the web ACL has a browser answer a silent challenge before it is given a
- *   game page (Site.ChallengesGamePages), which no program that is not a browser can.
+ * - `trustsCrawlerNames`: whether the challenge on game pages lets a search engine's crawler by on its name
+ *   alone, rather than only once AWS WAF has verified it (Site.TrustsCrawlerNames).
  * - `backupRetentionDays`: how many days of automated backups the database keeps
  *   (Site.BackupRetentionDays). No script reads it; check-site.mjs holds each synthesis to it.
  * - `basicAuthVariable`: the shell variable that holds the basic-auth pair as `user:password`, when
@@ -28,7 +28,7 @@ export function site(env) {
         host: production ? DOMAIN : `${env}.${DOMAIN}`,
         redirectedHosts: production ? [`www.${DOMAIN}`] : [],
         indexable: production,
-        challengesGamePages: !production,
+        trustsCrawlerNames: !production,
         backupRetentionDays: production ? 14 : 7,
         basicAuthVariable: `MVGL_${env.toUpperCase()}_BASIC_AUTH`,
     };

@@ -14,7 +14,7 @@ The stacks, split by lifetime, named `Mvgl-<env>-<part>`:
 | `Alerts` | long-lived | the topic the alarms send to, and the owner's email subscription to it (ADR 0080) |
 | `EdgeAlerts` | long-lived, `us-east-1` | the same again, for the edge's alarms, which CloudFront's Region obliges to live there (ADR 0110) |
 | `Migrate` | each release | the task that runs the migration bundle |
-| `Waf` | disposable, `us-east-1` | the web ACL on the distribution, its rate rule, dev's challenge on game pages, and the log of what it refuses (ADR 0098, 0119) |
+| `Waf` | disposable, `us-east-1` | the web ACL on the distribution, its rate rule, the challenge on game pages and who it lets by, and the log of what it refuses (ADR 0098, 0119, 0120) |
 | `App` | disposable | the balancer, both services, the distribution in front of the balancer, the DNS alias, the alarms |
 | `EdgeAlarms` | disposable, `us-east-1` | the alarms on the distribution and its viewer-request function (ADR 0110) |
 
@@ -53,6 +53,9 @@ none is deployed yet (ADR 0103). What differs from dev is four members of `Site`
 - **It is behind basic auth until a pull request opens it**, which is the launch: `Site.BehindBasicAuth`.
 - **Its database keeps fourteen days of backups**, where dev's keeps seven: `Site.BackupRetentionDays`
   (ADR 0107, and [Restoring the database](#restoring-the-database)).
+
+And a fifth while it is on trial: dev's challenge on game pages lets a search engine by on its name, and
+production's only on its address, `Site.TrustsCrawlerNames` (ADR 0120).
 
 Three things to know before deploying any of it:
 
@@ -729,9 +732,10 @@ beside `RequestsPerFiveMinutes` in `src/Infra/WafStack.cs`.
   ```bash
   aws wafv2 get-rate-based-statement-managed-keys --profile mvgl-dev --region us-east-1 --scope CLOUDFRONT --web-acl-name mvgl-dev-edge --web-acl-id <id> --rule-name requests-per-address
   ```
-- **It costs about $6 a month awake**: $5 for the ACL and $1 for the rule, prorated by the hour, and $0.60 a
-  million requests. Nothing parked. Dev's second rule is $1 more ([below](#the-challenge-on-game-pages)). From
-  1 February 2027 AWS charges about $7.30 a month for the distribution instead of for the ACL and its rules.
+- **The ACL costs about $20 a month awake until 31 January 2027**: $5 for itself, $1 for each of its five rules
+  and $10 for Bot Control ([below](#the-challenge-on-game-pages)), prorated by the hour, and $0.60 a million
+  requests. Nothing parked. From 1 February AWS charges about $7.30 a month for the distribution, and the same
+  $0.60, and nothing for the rest.
 - **No alarm yet.** WAF reports a CloudFront ACL's metrics in `us-east-1`, where `EdgeAlerts`' topic now is
   (ADR 0110), so one would send there and cost what each of the edge's alarms does.
 
@@ -760,14 +764,17 @@ aws wafv2 list-web-acls --scope CLOUDFRONT --region us-east-1 --profile mvgl-dev
 
 ## The challenge on game pages
 
-Dev's web ACL holds a second rule, `challenge-game-pages`: a game page opened as a document, `/games/{id}` or
-its `/yours`, is given to a browser that has answered AWS WAF's silent challenge in the last day, and to
-Google's, Bing's and Apple's crawlers by name, so that they read its `noindex`. Anything else is answered 202
-with no game. It is there because dev is crawled from hundreds of addresses at once, which
-the rate rule cannot see, and each page costs three IGDB calls. Why, and what it does not stop, is ADR 0119.
+A game page opened as a document, `/games/{id}` or its `/yours`, is given to a browser that has answered AWS
+WAF's silent challenge in the last day. Anything else is answered 202 with no game, by the rule
+`challenge-game-pages`. It is there because dev was crawled from hundreds of addresses at once, which the rate
+rule cannot see, and each page costs three IGDB calls. Why, and what it does not stop, is ADR 0119; who is let
+by, and how AWS knows them, is ADR 0120.
 
-- **Dev alone.** `Site.ChallengesGamePages` is off wherever the site is indexable, since a search engine is
-  answered with the challenge too.
+- **Let by:** Google's, Bing's, Apple's and DuckDuckGo's crawlers and Search Console's own fetch, from an address
+  AWS has verified; Facebook's, X's, LinkedIn's and Telegram's link previews, the same way; and Discord's, which it
+  cannot verify, by name, thirty pages in five minutes from everywhere together.
+- **On dev a search engine's name is still enough**, while the verification is on trial
+  (`Site.TrustsCrawlerNames`). Production goes by the address from its first deploy.
 - **Moves inside the site, the API and every other page are outside it.** So is the `.data` of a game page, which
   is what to ask for from a script: `curl https://dev.myvideogamelist.net/games/1942.data`.
 - **It is deployed by hand**, like the rate rule and with the same command, after a Deploy dev run whose privacy
@@ -777,11 +784,26 @@ the rate rule cannot see, and each page costs three IGDB calls. Why, and what it
   cdk deploy Mvgl-dev-Waf --exclusively --profile mvgl-dev -c env=dev
   ```
 
-- **To take it off**, make `ChallengesGamePages` false in `src/Infra/Site.cs` and in `scripts/site.mjs`, and
-  deploy the same way.
+**The trial on dev, before production is opened.** `unverified-search-crawlers` counts every game page asked
+for in a search engine's name from an address AWS has not verified, and the ACL's log keeps each with its
+address and labels. Leave it a few days, then, in CloudWatch Logs Insights, in `us-east-1`, on
+`aws-waf-logs-mvgl-dev-edge`:
+
+```text
+filter @message like "unverified-search-crawlers"
+| stats count() as pages by httpRequest.clientIp
+| sort pages desc
+```
+
+An address there that belongs to the search engine it names, by the list that company publishes, is one AWS
+failed to know, and production would refuse it: do not open production on that. Any other is somebody lying.
+An empty answer says something only if the real ones called, which the ACL's sampled requests show in the
+console, labelled `bot:verified`. Then post a link to a game on dev in Discord: it should draw its preview.
+Once both hold, `TrustsCrawlerNames` goes, in `src/Infra/Site.cs` and `scripts/site.mjs`. The same query on
+production's log group says the same of it afterwards.
 
 **Proving it.** `scripts/dev-check.mjs` checks that a client that is not a browser is refused a game page, and
-that one naming itself Googlebot is given it with its `noindex`. Then open one yourself in a private window:
+that one naming itself Googlebot is given it with its `noindex` on dev and refused it on production. Then open one yourself in a private window:
 the game should appear after a moment, with an `aws-waf-token` cookie, and moving from the home page to a game
 should show no pause at all. Whether the crawl has stopped is in the IGDB
 calls, which should fall within minutes. In CloudWatch Logs Insights, in `eu-central-1`, on `/mvgl/dev/api`:

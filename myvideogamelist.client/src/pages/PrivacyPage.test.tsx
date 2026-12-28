@@ -40,6 +40,9 @@ describe('PrivacyPage', () => {
         renderPage();
 
         expect(screen.getByText('aws-waf-token')).toBeInTheDocument();
+        // Every deployed site has the check, so neither place that speaks of it may call it the trial's.
+        expect(screen.getByText('aws-waf-token').closest('p')).not.toHaveTextContent(/trial/i);
+        expect(screen.getByText(/^Our cookies only keep you signed in/)).not.toHaveTextContent(/trial/i);
     });
 
     it('opens with the short version, before any of the detail', () => {

@@ -7,12 +7,12 @@ namespace Infra;
 
 /// <summary>
 /// The web ACL on the distribution, alone in a stack in <c>us-east-1</c>, the only Region a CloudFront
-/// web ACL can be made in. It holds one rule everywhere: an address that sends more than
-/// <see cref="RequestsPerFiveMinutes"/> requests the rule counts in five minutes is answered 429 until it
-/// slows down, so that no one address can spend the four IGDB calls a second the whole site shares
-/// (ADR 0098). Where <see cref="Site.ChallengesGamePages"/> it holds a second, for the crawler that comes
-/// from hundreds of addresses: a game page is given only to a browser that has answered a silent
-/// challenge (ADR 0119). Everything else is allowed.
+/// web ACL can be made in. An address that sends more than <see cref="RequestsPerFiveMinutes"/> requests the
+/// first rule counts in five minutes is answered 429 until it slows down, so that no one address can spend
+/// the four IGDB calls a second the whole site shares (ADR 0098). The rest are for the crawler that comes from
+/// hundreds of addresses: a game page is given only to a browser that has answered a silent challenge
+/// (ADR 0119), to a search engine AWS WAF has verified, and to what draws a link's preview (ADR 0120).
+/// Everything else is allowed.
 /// </summary>
 /// <remarks>
 /// A stack of its own, beside <c>EdgeCert</c> rather than in it, because it bills by the hour and
@@ -83,12 +83,56 @@ public sealed class WafStack : Stack
     /// </remarks>
     public const string ChallengedPaths = "^/games/[0-9]+(/yours)?/*$";
 
+    /// <summary>The name of the rule that runs Bot Control over a game page's requests, and of its metrics.</summary>
+    public const string BotControlRuleName = "bot-control";
+
     /// <summary>
-    /// The crawlers the challenge lets by, by the name each gives in <c>User-Agent</c>, in lower case. The
-    /// challenge's 202 is made at the edge and carries no <c>noindex</c>, so a search engine held at it would
-    /// never be told that the page is not for its index, and could list the address (ADR 0119 §4).
+    /// The name of the rule that counts whoever calls itself a search engine and is not verified as one, and of
+    /// its metrics. It refuses nobody: it is how a name that is lied about shows, and how AWS WAF failing to
+    /// know a real one would (ADR 0120 §2).
     /// </summary>
-    public const string SearchCrawlers = "(googlebot|bingbot|applebot)/";
+    public const string UnverifiedCrawlersRuleName = "unverified-search-crawlers";
+
+    /// <summary>The name of the rule that bounds what is let by as Discord's preview, and of its metrics.</summary>
+    public const string DiscordRuleName = "discord-previews";
+
+    /// <summary>
+    /// How a search engine's crawler names itself in <c>User-Agent</c>, in lower case: the four of
+    /// <see cref="SearchEngines"/> that crawl. Anything can give one of these. A deployment lets them by on it
+    /// alone only where <see cref="Site.TrustsCrawlerNames"/>.
+    /// </summary>
+    public const string SearchCrawlers = "(googlebot|bingbot|applebot|duckduckbot)/";
+
+    /// <summary>
+    /// The search engines the challenge lets by once Bot Control has verified them, by the names it labels them
+    /// with. The challenge's 202 carries neither the page nor its <c>noindex</c>, so a search engine held at it
+    /// can neither list a game page nor be told not to (ADR 0119 §4).
+    /// </summary>
+    /// <remarks>
+    /// Names, and not Bot Control's <c>search_engine</c> category, which on 28 December 2026 also held PetalBot,
+    /// Sogou and DataForSEO's crawler: verified, and nobody this site needs to spend IGDB's calls on. The last is
+    /// Search Console's, which fetches a page when its owner asks how Google sees it.
+    /// </remarks>
+    public static readonly string[] SearchEngines = ["googlebot", "bingbot", "applebot", "duckduckbot", "google_inspection_tool"];
+
+    /// <summary>
+    /// The link previews the challenge lets by once Bot Control has verified them, by the names it labels them
+    /// with: Facebook's, X's, LinkedIn's and Telegram's, each of which fetches a page when somebody posts a link
+    /// to it. Names here too, because Bot Control's <c>social_media</c> category also holds Pinterest's crawler,
+    /// which walks sites to index them.
+    /// </summary>
+    public static readonly string[] LinkPreviews = ["facebook", "twitter", "linkedin", "telegram"];
+
+    /// <summary>
+    /// How many requests for game pages, from everywhere together, may call themselves Discord's preview in
+    /// <see cref="WindowSeconds"/>. AWS WAF knows its name and cannot verify it, so past this it is challenged
+    /// as anything else is. Discord fetches a link once for everybody who sees it, and thirty pages are ninety
+    /// IGDB calls of the 1,200 that five minutes allow (ADR 0120 §3).
+    /// </summary>
+    public const int DiscordPreviewsPerFiveMinutes = 30;
+
+    /// <summary>What every label of Bot Control's begins with.</summary>
+    private const string BotLabel = "awswaf:managed:aws:bot-control:bot:";
 
     /// <summary>
     /// How long a browser that answered is not asked again, in seconds: a day. AWS WAF's default is five
@@ -132,9 +176,7 @@ public sealed class WafStack : Stack
             Name = site.WebAclName,
             // AWS WAF's pattern for a description admits letters, digits, spaces and + = : # @ / - , . and
             // nothing else: no parentheses, no apostrophe.
-            Description = site.ChallengesGamePages
-                ? $"A rate-based rule and a challenge on game pages for {site.Host}, ADR 0098 and 0119"
-                : $"One rate-based rule for {site.Host}, ADR 0098",
+            Description = $"A rate-based rule and a challenge on game pages for {site.Host}, ADR 0098, 0119 and 0120",
             Scope = "CLOUDFRONT",
             DefaultAction = new CfnWebACL.DefaultActionProperty { Allow = new CfnWebACL.AllowActionProperty() },
             VisibilityConfig = Visibility(site.WebAclName),
@@ -146,7 +188,7 @@ public sealed class WafStack : Stack
                     Content = ResponseBody,
                 },
             },
-            Rules = site.ChallengesGamePages ? new object[] { RateRule(), ChallengeRule() } : new object[] { RateRule() },
+            Rules = new object[] { RateRule(), BotControlRule(), UnverifiedCrawlersRule(), DiscordRule(), ChallengeRule(site) },
         });
 
         // What the rule refused, for two weeks or until a park, whichever comes first: AWS WAF keeps its
@@ -281,9 +323,75 @@ public sealed class WafStack : Stack
     };
 
     /// <summary>
+    /// AWS WAF's Bot Control at its common level, over game pages alone, which labels a request with the bot it
+    /// comes from and whether that is proved. The labels are all it is here for: the rules after it read them.
+    /// </summary>
+    /// <remarks>
+    /// Counted as a group, so that nothing it matches is refused by it, whatever rules AWS adds. It stops at the
+    /// first of its rules that matches, and none of them matches a verified search engine, which gets its labels
+    /// all the same. AWS's default version, unpinned: it has known every bot named here since its first.
+    /// </remarks>
+    private static CfnWebACL.RuleProperty BotControlRule() => new()
+    {
+        Name = BotControlRuleName,
+        Priority = 1,
+        OverrideAction = new CfnWebACL.OverrideActionProperty { Count = new Dictionary<string, object>() },
+        Statement = new CfnWebACL.StatementProperty
+        {
+            ManagedRuleGroupStatement = new CfnWebACL.ManagedRuleGroupStatementProperty
+            {
+                VendorName = "AWS",
+                Name = "AWSManagedRulesBotControlRuleSet",
+                ManagedRuleGroupConfigs = new object[]
+                {
+                    new CfnWebACL.ManagedRuleGroupConfigProperty
+                    {
+                        AwsManagedRulesBotControlRuleSet = new CfnWebACL.AWSManagedRulesBotControlRuleSetProperty { InspectionLevel = "COMMON" },
+                    },
+                },
+                ScopeDownStatement = AGamePage(),
+            },
+        },
+        VisibilityConfig = Visibility(BotControlRuleName),
+    };
+
+    /// <summary>Counts a game page asked for in a search engine's name by a client that is not verified as one.</summary>
+    private static CfnWebACL.RuleProperty UnverifiedCrawlersRule() => new()
+    {
+        Name = UnverifiedCrawlersRuleName,
+        Priority = 2,
+        Action = new CfnWebACL.RuleActionProperty { Count = new CfnWebACL.CountActionProperty() },
+        Statement = All(AGamePage(), NamedAsASearchCrawler(), Not(Verified(SearchEngines))),
+        VisibilityConfig = Visibility(UnverifiedCrawlersRuleName),
+    };
+
+    /// <summary>
+    /// Past <see cref="DiscordPreviewsPerFiveMinutes"/>, from every address together, a request that calls itself
+    /// Discord's preview is challenged like any other. Under it, <see cref="ChallengeRule"/> lets it by.
+    /// </summary>
+    private static CfnWebACL.RuleProperty DiscordRule() => new()
+    {
+        Name = DiscordRuleName,
+        Priority = 3,
+        Action = new CfnWebACL.RuleActionProperty { Challenge = new CfnWebACL.ChallengeActionProperty() },
+        Statement = new CfnWebACL.StatementProperty
+        {
+            RateBasedStatement = new CfnWebACL.RateBasedStatementProperty
+            {
+                Limit = DiscordPreviewsPerFiveMinutes,
+                EvaluationWindowSec = WindowSeconds,
+                // One count for everybody, since the crawl this is for sends four requests from an address.
+                AggregateKeyType = "CONSTANT",
+                ScopeDownStatement = All(AGamePage(), Labelled("name:discordbot")),
+            },
+        },
+        VisibilityConfig = Visibility(DiscordRuleName),
+    };
+
+    /// <summary>
     /// A game page asked for as a document is given to a browser that holds a token from AWS WAF's silent
-    /// challenge, and any other client but a search engine's crawler is answered with the challenge, a 202,
-    /// instead (ADR 0119).
+    /// challenge, and any other client is answered with the challenge, a 202, instead (ADR 0119), but for a
+    /// verified search engine and what draws a link's preview (ADR 0120).
     /// </summary>
     /// <remarks>
     /// Whatever the method. AWS says to challenge only a <c>GET</c>, since nothing else can run what it is
@@ -291,53 +399,66 @@ public sealed class WafStack : Stack
     /// IGDB calls. A token still good is not a verdict, as a rule's match usually is: AWS WAF goes on to
     /// whatever rules follow, and allows the request when none objects.
     /// </remarks>
-    private static CfnWebACL.RuleProperty ChallengeRule() => new()
+    private static CfnWebACL.RuleProperty ChallengeRule(Site site)
     {
-        Name = ChallengeRuleName,
-        Priority = 1,
-        Action = new CfnWebACL.RuleActionProperty { Challenge = new CfnWebACL.ChallengeActionProperty() },
-        ChallengeConfig = new CfnWebACL.ChallengeConfigProperty
+        CfnWebACL.StatementProperty[] letBy = [Verified(SearchEngines), Verified(LinkPreviews), Labelled("name:discordbot")];
+        return new CfnWebACL.RuleProperty
         {
-            ImmunityTimeProperty = new CfnWebACL.ImmunityTimePropertyProperty { ImmunityTime = ChallengeImmunitySeconds },
-        },
-        Statement = new CfnWebACL.StatementProperty
-        {
-            AndStatement = new CfnWebACL.AndStatementProperty
+            Name = ChallengeRuleName,
+            Priority = 4,
+            Action = new CfnWebACL.RuleActionProperty { Challenge = new CfnWebACL.ChallengeActionProperty() },
+            ChallengeConfig = new CfnWebACL.ChallengeConfigProperty
             {
-                Statements = new object[]
-                {
-                    new CfnWebACL.StatementProperty
-                    {
-                        RegexMatchStatement = new CfnWebACL.RegexMatchStatementProperty
-                        {
-                            FieldToMatch = new CfnWebACL.FieldToMatchProperty { UriPath = new Dictionary<string, object>() },
-                            RegexString = ChallengedPaths,
-                            TextTransformations = Transformed("URL_DECODE", "LOWERCASE"),
-                        },
-                    },
-                    new CfnWebACL.StatementProperty
-                    {
-                        NotStatement = new CfnWebACL.NotStatementProperty
-                        {
-                            Statement = new CfnWebACL.StatementProperty
-                            {
-                                RegexMatchStatement = new CfnWebACL.RegexMatchStatementProperty
-                                {
-                                    FieldToMatch = new CfnWebACL.FieldToMatchProperty
-                                    {
-                                        SingleHeader = new Dictionary<string, object> { ["Name"] = "user-agent" },
-                                    },
-                                    RegexString = SearchCrawlers,
-                                    TextTransformations = Transformed("LOWERCASE"),
-                                },
-                            },
-                        },
-                    },
-                },
+                ImmunityTimeProperty = new CfnWebACL.ImmunityTimePropertyProperty { ImmunityTime = ChallengeImmunitySeconds },
             },
+            Statement = All(AGamePage(), Not(Any(site.TrustsCrawlerNames ? [.. letBy, NamedAsASearchCrawler()] : letBy))),
+            VisibilityConfig = Visibility(ChallengeRuleName),
+        };
+    }
+
+    /// <summary>A game page's two tabs, asked for as documents, however the path is spelled.</summary>
+    private static CfnWebACL.StatementProperty AGamePage() => new()
+    {
+        RegexMatchStatement = new CfnWebACL.RegexMatchStatementProperty
+        {
+            FieldToMatch = new CfnWebACL.FieldToMatchProperty { UriPath = new Dictionary<string, object>() },
+            RegexString = ChallengedPaths,
+            TextTransformations = Transformed("URL_DECODE", "LOWERCASE"),
         },
-        VisibilityConfig = Visibility(ChallengeRuleName),
     };
+
+    /// <summary>A request that gives a search engine's name, which is no proof that it comes from one.</summary>
+    private static CfnWebACL.StatementProperty NamedAsASearchCrawler() => new()
+    {
+        RegexMatchStatement = new CfnWebACL.RegexMatchStatementProperty
+        {
+            FieldToMatch = new CfnWebACL.FieldToMatchProperty
+            {
+                SingleHeader = new Dictionary<string, object> { ["Name"] = "user-agent" },
+            },
+            RegexString = SearchCrawlers,
+            TextTransformations = Transformed("LOWERCASE"),
+        },
+    };
+
+    /// <summary>One of <paramref name="names"/>, whose address Bot Control has checked against its owner's.</summary>
+    private static CfnWebACL.StatementProperty Verified(string[] names) =>
+        All(Labelled("verified"), Any([.. names.Select(name => Labelled($"name:{name}"))]));
+
+    /// <summary>A request Bot Control gave a label, which only a rule after it can read.</summary>
+    private static CfnWebACL.StatementProperty Labelled(string label) => new()
+    {
+        LabelMatchStatement = new CfnWebACL.LabelMatchStatementProperty { Scope = "LABEL", Key = BotLabel + label },
+    };
+
+    private static CfnWebACL.StatementProperty All(params CfnWebACL.StatementProperty[] statements) =>
+        new() { AndStatement = new CfnWebACL.AndStatementProperty { Statements = statements } };
+
+    private static CfnWebACL.StatementProperty Any(params CfnWebACL.StatementProperty[] statements) =>
+        new() { OrStatement = new CfnWebACL.OrStatementProperty { Statements = statements } };
+
+    private static CfnWebACL.StatementProperty Not(CfnWebACL.StatementProperty statement) =>
+        new() { NotStatement = new CfnWebACL.NotStatementProperty { Statement = statement } };
 
     /// <summary>What is done to the part of a request a rule reads, in this order, before it is matched.</summary>
     private static object[] Transformed(params string[] types) =>

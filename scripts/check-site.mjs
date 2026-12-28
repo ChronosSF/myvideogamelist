@@ -74,9 +74,12 @@ same('whether the SSR server is told the site is indexable',
         .flatMap((task) => task.ContainerDefinitions ?? [])
         .some((container) => (container.Environment ?? []).some((e) => e.Name === 'SITE_INDEXABLE' && e.Value === 'true')),
     where.indexable);
-same('whether the web ACL challenges a browser before a game page',
-    resources(waf, 'AWS::WAFv2::WebACL').flatMap((acl) => acl.Rules).some((rule) => rule.Action?.Challenge !== undefined),
-    where.challengesGamePages);
+// The one rule that decides who gets a game page: found by its name, so that its going is a failure too.
+same("whether the challenge on game pages lets a crawler by on its User-Agent",
+    resources(waf, 'AWS::WAFv2::WebACL').flatMap((acl) => acl.Rules)
+        .filter((rule) => rule.Name === 'challenge-game-pages' && rule.Action?.Challenge !== undefined)
+        .map((rule) => JSON.stringify(rule.Statement).includes('"user-agent"')),
+    [where.trustsCrawlerNames]);
 // Read with no default: a template that stopped saying how long fails here, where a missing number
 // read as RDS's own default would pass as nothing having changed.
 same('how many days of backups the database keeps',
