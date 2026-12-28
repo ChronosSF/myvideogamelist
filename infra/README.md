@@ -446,7 +446,7 @@ available.
    ```
 
 - **Both before `App`.** The stack asks for each by name and does not deploy where one is missing, saying which,
-  and the revision before it keeps serving.
+  and the revision before it keeps serving. `dev-env.mjs resume` asks before it starts.
 - **A task reads the pair when it starts.** A pair changed later reaches the API with the next release, or
   at once with `aws ecs update-service --cluster mvgl-dev --service web --force-new-deployment`.
 - **Never one of Cloudflare's test keys.** A deployment given a test secret refuses to start, because it
@@ -460,7 +460,8 @@ there is the placeholder still in the parameter, or a task started before the pa
 
 The client id and secret of the Twitch application the API asks IGDB as (ADR 0005) are two SecureString
 parameters, which the `App` stack hands to the API as `Igdb__ClientId` and `Igdb__ClientSecret`, and does not
-deploy without (ADR 0121). A task reads them as it starts.
+deploy without (ADR 0121); `dev-env.mjs resume` asks for them before it starts. A task reads them as it starts, so
+a corrected one needs the restart too, as Turnstile's pair does.
 
 ```bash
 aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/igdb/client-id --type SecureString --value "<client id>"
@@ -1168,10 +1169,10 @@ of an open site it runs everything below with no pair. Behind the door, without 
 the three exempt paths and the redirect; with it, health, that both processes answer one commit (and,
 with the profile signed in, the one ECS runs), the crawler headers, `SITE_URL`, every
 route's `Cache-Control`, where the cache hits and where it never may, that a 404 is a 404, and
-that the write guard survives the edge. `--alb <dns name>` adds the check that the balancer does
-not answer directly. With the `mvgl-dev` profile signed in it first asks AWS whether the web ACL is
-on the distribution with the rules it should hold, and last whether the run itself stayed under half the
-rate rule's limit; it sends 48 requests the rule counts with the pair, and 47 of an open site.
+that the write guard survives the edge. With the `mvgl-dev` profile signed in it first asks AWS whether the
+web ACL is on the distribution with the rules it should hold and whether the balancer is internal, and last
+whether the run itself stayed under half the rate rule's limit; it sends 48 requests the rule counts with the
+pair, and 47 of an open site.
 
 ## Things that will bite you
 

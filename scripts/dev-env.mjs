@@ -113,8 +113,6 @@ const NAMES = {
     apiRepository: 'mvgl/api',
     ssrRepository: 'mvgl/ssr',
     gateVariable: `${ENV.toUpperCase()}_DEPLOY_ENABLED`,
-    // Who the admin is: an account id set by hand, which the API's task reads as it starts (ADR 0102).
-    adminParameter: `/mvgl/${ENV}/admin-account-id`,
     gitHubEnvironment: ENV,
 };
 
@@ -618,16 +616,22 @@ async function migrate(tag) {
 }
 
 /**
- * The App stack does not deploy in an account where nobody has made the admin's parameter: CloudFormation
- * looks for it as it builds the change set (ADR 0102). Asked here first, so that a resume says so before it
- * has waited for the database, migrated it and made the web ACL.
+ * The App stack does not deploy in an account where a parameter it reads was never set by hand: the admin's,
+ * IGDB's pair or Turnstile's. CloudFormation looks for each as it builds the change set (ADR 0102, 0121).
+ * Asked here first, so that a resume says so before it has waited for the database, migrated it and made the
+ * web ACL, and so that production's first says so while the holding page still answers. Their names alone are
+ * read, never a value.
  */
-function requireAdminParameter() {
-    const r = aws(['ssm', 'get-parameter', '--name', NAMES.adminParameter, '--query', 'Parameter.Name'], { allowFailure: true });
-    if (r.ok) return;
-    if (!/ParameterNotFound/.test(r.error)) fail(r.error);
-    fail(`${NAMES.adminParameter} is not set, and ${NAMES.appStack} does not deploy without it (ADR 0102). `
-        + `Until an account is the admin:\n  aws ssm put-parameter --profile ${PROFILE} --name ${NAMES.adminParameter} --type String --value none`);
+function requireHandSetParameters() {
+    const found = aws(['ssm', 'get-parameters', '--names', ...WHERE.handSetParameters, '--query', 'Parameters[].Name']).value ?? [];
+    const missing = WHERE.handSetParameters.filter((name) => !found.includes(name));
+    if (missing.length === 0) return;
+    fail(`${NAMES.appStack} does not deploy without these parameters, which nobody has set in this account:\n`
+        + missing.map((name) => `  ${name}\n`).join('')
+        + 'infra/README.md says how, under "Who the admin is", "IGDB\'s keys" and "Turnstile, for sign-up".'
+        + (missing.includes(WHERE.adminParameter)
+            ? ` Until an account is the admin:\n  aws ssm put-parameter --profile ${PROFILE} --name ${WHERE.adminParameter} --type String --value none`
+            : ''));
 }
 
 /**
@@ -654,7 +658,7 @@ function holdingPage() {
 }
 
 async function resume() {
-    requireAdminParameter();
+    requireHandSetParameters();
     const holding = holdingPage();
     if (holding) {
         note(`${NAMES.holdingStack} is ${holding}, so this run stops before ${NAMES.appStack}: it migrates the database and deploys ${NAMES.wafStack}, which the holding page has no part in.`);

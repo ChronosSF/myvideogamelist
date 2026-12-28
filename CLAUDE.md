@@ -562,8 +562,8 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   for the site key when the form opens, **never with `credentials: 'omit'`**, which withholds the dev
   site's basic auth from a path its door does not let through. **A deployment with no keys starts and
   takes no sign-ups**, with a 503 and an error in the log, because the migration task boots the same host,
-  and the placeholder the Data stack makes the secret with is no keys (`TurnstilePlaceholder`, which the
-  CDK app compiles too); **a Cloudflare test secret
+  and a site key of `set-me`, the placeholder of the secret the pair used to be in, is no keys
+  (`TurnstilePlaceholder`, which the CDK app compiles too); **a Cloudflare test secret
   outside Development does not start**, because it passes whoever asks. Development with no keys uses
   the always-passing test keys. Tests never reach Cloudflare: the integration suite's
   `JudgingTurnstile`, the client's `@/test/turnstile`, and the e2e stand-ins. See

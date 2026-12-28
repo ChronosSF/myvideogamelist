@@ -7,13 +7,11 @@
  * https://<env>.myvideogamelist.net, or the domain itself for production - so a pass means the whole
  * chain answered: CloudFront, the viewer-request function, the balancer, and the two processes.
  *
- *   node scripts/dev-check.mjs [--env dev] [--game <igdb id>] [--alb <balancer dns name>] [--limiter]
- *                              [--profile mvgl-dev]
+ *   node scripts/dev-check.mjs [--env dev] [--game <igdb id>] [--limiter] [--profile mvgl-dev]
  *
  * Without MVGL_<ENV>_BASIC_AUTH (MVGL_DEV_BASIC_AUTH for dev) it checks only what needs no
  * credential: that the door is on, that the three exempt paths answer, that plain HTTP redirects,
- * that a name which only redirects does, and - with --alb - that the balancer
- * does not answer directly. With the pair as `user:password` it checks the rest: health, that both
+ * and that a name which only redirects does. With the pair as `user:password` it checks the rest: health, that both
  * processes answer the commit that was deployed, the crawler headers, SITE_URL, every route's
  * Cache-Control and the HSTS every document carries, that the cache hits where it should and never where it must not, that a page the edge
  * serves from its cache runs its scripts by the nonce in the policy it was served with, that a 404 is a
@@ -31,7 +29,8 @@
  * With the environment's AWS profile signed in (--profile, mvgl-<env> by default), it first asks AWS,
  * read only, whether the edge's web ACL is on the distribution, holds the rules it should and logs what
  * it refuses (ADR 0098, 0119), and which records the edge certificate is validated by, which it then asks
- * public DNS for: the certificate is renewed only while they are there (ADR 0103 §3). It also asks ECS
+ * public DNS for: the certificate is renewed only while they are there (ADR 0103 §3). It asks whether the
+ * balancer is internal, which is what keeps everybody but the distribution from it (ADR 0121). It also asks ECS
  * which image tag each service runs, and holds /version and /api/version to it (ADR 0059). Without the
  * profile those checks are skipped, and the run says so. Every request this script sends through the
  * distribution is counted, and when the rule's limit is known the last check
@@ -68,7 +67,6 @@ const WHERE = site(ENV);
 const HOST = WHERE.host;
 const SITE = `https://${HOST}`;
 const GAME = option('--game', '1942');
-const ALB = option('--alb', null);
 const PAIR = process.env[WHERE.basicAuthVariable];
 // The pair as a header, where there is one. Set aside by `theDoorIs` on finding the site open, so that
 // a credential nothing asks for is never sent to it.
@@ -241,6 +239,25 @@ async function theCertificate(who) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Whether the balancer has a public address, asked of AWS and not of the network (ADR 0121). Its name is in
+// public DNS with private addresses, and what a request to those does says more about the network this runs
+// on than about the balancer: no route, no answer, or somebody else's machine at the same address.
+// ---------------------------------------------------------------------------------------------
+
+const BALANCER = `mvgl-${ENV}-internal`;
+
+function theBalancer(who) {
+    if (!who.ok) {
+        skip('whether the balancer has a public address', who.missing ? who.error : `the ${PROFILE} profile is not signed in (aws sso login --profile ${PROFILE})`);
+        return;
+    }
+    const found = runAws(PROFILE, ['elbv2', 'describe-load-balancers', '--names', BALANCER, '--query', 'LoadBalancers[].Scheme']);
+    const scheme = found.ok ? found.value?.[0] : null;
+    report(scheme === 'internal', `the balancer ${BALANCER} is internal, with no public address`,
+        scheme ?? (found.ok ? 'AWS names none' : found.error));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Whether an alarm reaches anybody, asked of AWS: the edge's alarms watch the distribution the App stack
 // has now, and each topic the alarms send to has a subscription somebody confirmed (ADR 0080, 0110). Read
 // only, through the environment's profile, and never the address: only the subscriptions' ARNs are asked.
@@ -374,21 +391,6 @@ async function theDoor(door) {
         report(r.status === 301 && r.headers.get('location') === `${SITE}${path}`,
             `${name} is redirected to the same address on ${HOST}`, `${r.status} -> ${r.headers.get('location')}`);
     }
-
-    if (ALB) {
-        // Only a timeout or a refused connection means it cannot be reached: its name is public and its
-        // addresses are private ones (ADR 0121). Any other
-        // error - a certificate name mismatch, say, since the balancer's certificate is for the
-        // site and not for its own name - means TCP and TLS both completed, which is the opposite.
-        try {
-            await fetch(`https://${ALB}/healthz`, { signal: AbortSignal.timeout(10_000) });
-            report(false, 'the balancer does not answer directly', 'it answered');
-        } catch (error) {
-            const code = error.cause?.code ?? error.name;
-            const unreachable = error.name === 'TimeoutError' || ['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'ECONNREFUSED'].includes(code);
-            report(unreachable, 'the balancer does not answer directly', unreachable ? code : `reachable: ${code}`);
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -400,7 +402,7 @@ async function health() {
     report(live.status === 200 && live.body.trim() === 'Healthy', '/healthz is 200 Healthy', `${live.status} ${live.body.trim()}`);
     const ready = await get('/readyz', { auth: true });
     report(ready.status === 200, '/readyz is 200', `${ready.status} ${ready.body.trim()}`
-        + (ready.body.trim() === 'Degraded' ? ' - still a 200 by design (ADR 0034), but here it means IGDB is unreachable or the secret is wrong' : ''));
+        + (ready.body.trim() === 'Degraded' ? ' - still a 200 by design (ADR 0034), but here it means IGDB is unreachable or its keys are wrong' : ''));
 }
 
 const CLUSTER = `mvgl-${ENV}`;
@@ -648,8 +650,8 @@ async function writeGuard() {
 }
 
 console.log(`Checking ${SITE}`);
-// Whether AWS can be asked at all, once, for the web ACL, the edge certificate and what the App stack
-// was deployed as.
+// Whether AWS can be asked at all, once, for the web ACL, the edge certificate, the balancer and what the App
+// stack was deployed as.
 const who = runAws(PROFILE, ['sts', 'get-caller-identity']);
 // Apart from the site's own checks, so that nothing AWS answers can keep them from running.
 let rule = null;
@@ -662,6 +664,11 @@ try {
     await theCertificate(who);
 } catch (error) {
     report(false, "the edge certificate's validation records could be asked for", error.code ?? error.message);
+}
+try {
+    theBalancer(who);
+} catch (error) {
+    report(false, 'the balancer could be asked about', error.message);
 }
 try {
     await theAlarms(who);

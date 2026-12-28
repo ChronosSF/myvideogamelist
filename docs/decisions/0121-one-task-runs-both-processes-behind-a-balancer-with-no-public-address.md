@@ -3,7 +3,8 @@
 **Status:** Implemented; proved only by a deploy. Dev moves to it by the steps in `infra/README.md`, "Moving dev
 to one task"; production's first deploy is in this shape. Amends
 [0044](0044-what-the-deployment-walkthrough-settled.md), whose two services, Cloud Map name and x86 images it
-replaces, and [0046](0046-the-balancer-answers-its-own-distribution.md), whose origin-verify header it retires.
+replaces, [0046](0046-the-balancer-answers-its-own-distribution.md), whose origin-verify header it retires, and
+[0092](0092-sign-up-asks-cloudflare-whether-a-person-sent-it-before-anything-else.md), whose pair of keys it moves.
 
 ## Context
 
@@ -54,14 +55,21 @@ of its own account, or of one it is shared with, which is none. The security gro
 prefix list and nothing else, which is what AWS asks. HTTPS stays between the two, on the certificate and the
 forwarded `Host` that 0044 settled.
 
+**`dev-check.mjs` asks AWS whether the balancer is internal**, where `--alb` used to send it a request from outside.
+Its name is in public DNS with private addresses, so such a request measures the network it is sent from: it can time
+out, find no route or find no name, and a mistyped name fails as the last does.
+
 The task keeps its public address, one where there were two: it is how the site reaches IGDB, Steam and AWS
 without a NAT gateway (0015).
 
 ### 4. IGDB's and Turnstile's keys are Parameter Store's
 
 SecureString parameters under `/mvgl/<env>/igdb` and `/mvgl/<env>/turnstile`, set by hand, free where a secret is
-$0.40 a month. The stack asks CloudFormation whether each is there before it changes anything. The header's secret
-goes with the header.
+$0.40 a month. The stack asks CloudFormation whether each is there before it changes anything. **`dev-env.mjs resume`
+asks first**, as it does for the admin's ([0102](0102-a-deployed-admin-is-a-hand-set-parameter-the-task-reads.md)):
+production's first deploy destroys the holding page before it reaches the stack, so one found missing there leaves the
+domain answering nothing. `check-site.mjs` holds the script's list to the stack's in CI. The header's secret goes with
+the header.
 
 **The database's stays in Secrets Manager.** The instance's user name and password are read from it by reference in
 the template, and a changed user name replaces the instance. That is not worth $0.40 a month.

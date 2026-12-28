@@ -18,11 +18,15 @@ const PRODUCTION = 'prod';
  *   alone, rather than only once AWS WAF has verified it (Site.TrustsCrawlerNames).
  * - `backupRetentionDays`: how many days of automated backups the database keeps
  *   (Site.BackupRetentionDays). No script reads it; check-site.mjs holds each synthesis to it.
+ * - `adminParameter`: where the admin's account id is (Site.AdminAccountIdParameter, ADR 0102).
+ * - `handSetParameters`: every Parameter Store parameter that is set by hand and that the App stack does not
+ *   deploy without, the admin's among them (ADR 0102, 0121).
  * - `basicAuthVariable`: the shell variable that holds the basic-auth pair as `user:password`, when
  *   whoever runs the script has it. Never in the repository, and never printed.
  */
 export function site(env) {
     const production = env === PRODUCTION;
+    const adminParameter = `/mvgl/${env}/admin-account-id`;
     return {
         production,
         host: production ? DOMAIN : `${env}.${DOMAIN}`,
@@ -30,6 +34,14 @@ export function site(env) {
         indexable: production,
         trustsCrawlerNames: !production,
         backupRetentionDays: production ? 14 : 7,
+        adminParameter,
+        handSetParameters: [
+            adminParameter,
+            `/mvgl/${env}/igdb/client-id`,
+            `/mvgl/${env}/igdb/client-secret`,
+            `/mvgl/${env}/turnstile/site-key`,
+            `/mvgl/${env}/turnstile/secret-key`,
+        ],
         basicAuthVariable: `MVGL_${env.toUpperCase()}_BASIC_AUTH`,
     };
 }

@@ -204,8 +204,9 @@ internal sealed class Alarms : Construct
         Alarm("igdb-failure-rate", failureRate, threshold: 10, windows: 3, breaching: 2,
             "At least 10% of the API's calls to IGDB failed, three of them at least, in two of the last three "
             + "five-minute windows. Browsing, search and game pages fail while it lasts; lists and profiles "
-            + "render from the cache. If the token request is what fails, the credential in the "
-            + "mvgl/" + site.Env + "/igdb secret is the first suspect. ADR 0080.");
+            + "render from the cache. If the token request is what fails, the client id and secret "
+            + "in Parameter Store under " + site.IgdbParameterPath + " are the first suspects; the web service reads "
+            + "them only as it starts. ADR 0080, 0121.");
     }
 
     private Metric IgdbCalls(ILogGroup apiLogs, string metricName, string outcome)
