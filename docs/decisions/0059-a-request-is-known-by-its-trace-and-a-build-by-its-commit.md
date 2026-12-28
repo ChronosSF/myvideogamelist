@@ -5,7 +5,7 @@
 change to the environment. The alarms are
 [0080](0080-an-alarm-watches-what-a-reader-sees-and-mails-an-address-nobody-commits.md), which takes the
 5xx rate and latency from the balancer rather than from §4's request line, and IGDB's failures from a
-line of their own.
+line of their own. Amended on 2026-12-28: the HTTP clients and Polly are held to warnings (§4).
 **Amends:** [0034](0034-failing-in-one-shape.md) §5, whose `traceId` was ASP.NET's request identifier
 
 ## Context
@@ -138,6 +138,24 @@ handler ends a failed request with. That line is also what an id finds when noth
 `Microsoft.AspNetCore` is held at: they print each request's whole URL, query included, which was
 checked. A test holds both settings files to that, asking the category that writes them.
 
+**The HTTP clients and Polly are held at `Warning` too** (2026-12-28). At `Information` a call to IGDB that
+goes well leaves five lines of theirs, four from the client factory and one from Polly, beside the one line
+of ours that says how it ended (0080). On 27 December 2026, a day of heavy crawling, dev's API wrote 3.9 GB
+of log at $0.63 a gigabyte, and in five minutes of the crawl these lines were 60% of the bytes. Measured on
+one build against a stand-in for IGDB, twenty searches that went well wrote 175 KB with them and 45 KB
+without, and a 500, a 401 and a refused connection wrote the same warnings and errors either way:
+
+- Polly writes a retry, a timeout, an open circuit and a refusal by our own limiter as warnings or errors.
+  What goes with its `Information` lines is an attempt it does not retry: a success, or a 4xx such as the
+  401 of a rotated credential, which 0080's line still names as `failed` with its status.
+- The client factory has no line above `Information`, a failed call's included. So **whatever makes a call
+  logs its own failure**, which was checked for each of the three clients: IGDB's through 0080's line and
+  the exception handlers of 0034, Steam's as a warning in `SteamNewsService`, and Turnstile's through the
+  same handlers. A client added later owes the same.
+
+Development is held to it as well, since a call's own line says enough there; to see each request, run with
+`Logging__LogLevel__System.Net.Http.HttpClient=Information`.
+
 **What a line may contain, and what it may not:**
 
 - The method, the path and the status, the duration, and the trace ids. A path can carry a username,
@@ -213,8 +231,8 @@ this, quote …" with the id.
   calls one directly passes a `RouterContextProvider`.
 - **Middleware above the exception handler is now the request log as well as the forwarded headers.**
   `.claude/rules/backend.md` says so, and anything else added there needs the same reason.
-- **One line per request reaches CloudWatch**, a few hundred bytes of JSON each, which at dev's traffic
-  is nothing. If production's volume makes it a cost, the balancer's access logs to S3 are the cheaper
+- **One line per request reaches CloudWatch**, about a kilobyte of JSON each with its scopes, which at dev's
+  traffic is nothing outside a crawl. If production's volume makes it a cost, the balancer's access logs to S3 are the cheaper
   record of the same facts, and this line can go to `Debug`.
 - **The SSR server's own log stays plain text.** It writes almost nothing but failures, and the first
   line of each carries its trace id; a stack's other lines still arrive in CloudWatch as events of their
