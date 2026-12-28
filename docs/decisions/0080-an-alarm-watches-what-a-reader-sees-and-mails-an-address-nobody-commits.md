@@ -143,7 +143,8 @@ look first.
 so that it is outermost and sees each call as `IgdbService` does: after the retries, the breaker and
 both timeouts. Once the call is over it writes
 `IGDB {Endpoint} {Outcome} in {ElapsedMilliseconds} ms: {Result}`, at Information whatever the outcome,
-because it is a count and the failure is described by Polly's own lines and by the caller.
+because it is a count and the failure is described by Polly's warnings and by the caller. A call that went
+well has no other line: both libraries are held to warnings (0059 §4).
 
 | Outcome | When | Counted |
 |---|---|---|

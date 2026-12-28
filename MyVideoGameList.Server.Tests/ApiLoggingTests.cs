@@ -86,6 +86,38 @@ public class ApiLoggingTests
         Assert.True(requestLines.IsEnabled(LogLevel.Critical), $"{file} switches ASP.NET's hosting log off.");
     }
 
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Development")]
+    public void Settings_KeepTheLibrariesToWarningsAndTheIgdbCallLineOn(string environmentName)
+    {
+        // The files as the host layers them: Development's own over the shared one.
+        using var factory = LoggerFactory.Create(logging => logging
+            .AddConfiguration(new ConfigurationBuilder()
+                .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: false)
+                .AddJsonFile(Path.Combine(AppContext.BaseDirectory, $"appsettings.{environmentName}.json"), optional: true)
+                .Build()
+                .GetSection("Logging"))
+            .AddProvider(new RecordingLoggerProvider()));
+
+        // Five lines for every call to IGDB, which were most of what a crawl of dev wrote to CloudWatch.
+        string[] libraries =
+        [
+            "Polly",
+            "System.Net.Http.HttpClient.Igdb.LogicalHandler",
+            "System.Net.Http.HttpClient.Igdb.ClientHandler",
+        ];
+        Assert.All(libraries, category =>
+        {
+            var library = factory.CreateLogger(category);
+            Assert.False(library.IsEnabled(LogLevel.Information), $"{category} writes a line for every call.");
+            Assert.True(library.IsEnabled(LogLevel.Warning), $"{category} is silent about a failure.");
+        });
+
+        // The line that stands for them, at Information, which the alarm on IGDB's failures counts.
+        Assert.True(factory.CreateLogger(IgdbCallLogHandler.Category).IsEnabled(LogLevel.Information));
+    }
+
     [Fact]
     public void AddApiConsole_TheJsonFormatter_WritesOneObjectOnOneLineWithItsScopes()
     {

@@ -26,7 +26,9 @@ namespace MyVideoGameList.Server.Observability;
 /// </para>
 /// <para>
 /// Information, whatever the outcome, because this is a count rather than a report: the failure
-/// itself is described by Polly's own lines and by whatever the caller then does with it. The path
+/// itself is described by Polly's warnings and by whatever the caller then does with it. It is also
+/// the only line a call that went well leaves, since the settings hold both libraries named above to
+/// warnings (ADR 0059). The path
 /// and nothing else of the address, which here has no query in any case: IGDB's queries travel in
 /// the body, and the credentials in a form.
 /// </para>
