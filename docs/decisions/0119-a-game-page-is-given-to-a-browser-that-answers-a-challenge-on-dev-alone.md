@@ -3,7 +3,10 @@
 **Status:** Implemented; proved only by a deploy of `Waf`, which is by hand (`infra/README.md`, "The
 challenge on game pages"). Adds a second rule to the web ACL of
 [0098](0098-one-rate-rule-at-the-edge.md), whose rate rule stands as it was. Settles dev's half of
-[#446](https://github.com/ChronosSF/myvideogamelist/issues/446); production's is open (§4).
+[#446](https://github.com/ChronosSF/myvideogamelist/issues/446). **Since 2026-12-28 the challenge is
+production's too**, with a search engine let by once AWS has verified it and Discord's preview by name
+([0120](0120-a-search-engine-passes-the-challenge-once-aws-has-verified-it.md)), so §4's "dev, and not
+production" and §6's end of the paragraph with the trial no longer hold.
 
 ## Context
 

@@ -6,7 +6,7 @@ import { pageMeta, siteConfig } from '@/lib/seo';
 import type { Route } from './+types/PrivacyPage';
 
 /** When the policy last changed. Change it with the words: it is how a reader tells that they moved. */
-const UPDATED = '27 December 2026';
+const UPDATED = '28 December 2026';
 
 const H2 = 'type-title text-xl text-fg-strong mt-10 mb-3';
 const P = 'text-fg-soft leading-relaxed mb-3';
@@ -195,11 +195,11 @@ export default function PrivacyPage() {
                         your password. Both go as soon as you are signed in.
                     </p>
                     <p className={P}>
-                        During the trial, opening a game page may have your browser run a quick automatic check, so
-                        that automated programs can&rsquo;t slow the site down for everybody. Amazon Web Services runs
-                        it for us. It leaves one more cookie, <code className={NAME}>aws-waf-token</code>, which says
-                        that your browser passed, with some technical details about the browser but nothing that says
-                        who you are. We don&rsquo;t use it for anything else.
+                        Opening a game page may have your browser run a quick automatic check, so that automated
+                        programs can&rsquo;t slow the site down for everybody. Amazon Web Services runs it for us. It
+                        leaves one more cookie, <code className={NAME}>aws-waf-token</code>, which says that your
+                        browser passed, with some technical details about the browser but nothing that says who you
+                        are. We don&rsquo;t use it for anything else.
                     </p>
                     <p className={P}>
                         Your browser also keeps <code className={NAME}>mvgl-look</code>, your account&rsquo;s colours
