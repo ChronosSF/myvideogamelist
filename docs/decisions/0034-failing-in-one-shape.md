@@ -36,7 +36,6 @@ described the identical situation — a third party that did not answer — as a
 | Total timeout | 30s | The ceiling on everything below, retries and queueing included |
 | Retry | 2 attempts, 1s base, exponential with jitter | The caller is a page somebody is watching. This is for riding out a dropped connection or one 429, not persistence |
 | Circuit breaker | 50% of a 30s sample, 8 minimum, 15s break | Retrying into an outage turns one failure into three, and each holds a request open here |
-| Game pages' share | Token bucket: two calls a second, a burst of six, twelve waiting | §6. Nothing else is held up by it |
 | Rate limiter | Token bucket: four tokens, one back every 250ms, queue 64 | IGDB's documented ceiling. A burst queues rather than failing; past the queue's depth it is refused, which §3 turns into a 503 |
 | Attempt timeout | 10s | A page that is going to fail should fail while the reader is still there. Innermost, so waiting for a permit is not charged to it |
 
@@ -113,7 +112,7 @@ The client already read `title` and `detail` on the game page; `AuthProvider` le
 one place where the fallback would be actively misleading — a rate-limited login reading as
 "Login failed" — says what actually happened.
 
-### 6. Game pages may spend half of the budget between them
+### 6. Game pages may spend about half of the budget between them
 
 Added on 2026-12-28, after a crawl of dev that asked for hundreds of games a minute nobody had looked at. Each
 cost three calls, so game pages filled the queue everybody shares, and the home page, a search and a member's
@@ -121,30 +120,43 @@ releases waited sixteen seconds behind them or were refused.
 [0119](0119-a-game-page-is-given-to-a-browser-that-answers-a-challenge-on-dev-alone.md) stops that crawl at the
 edge. This is for the one that gets past it, and for a launch day.
 
-**A limiter of their own, just above the shared one:** two calls a second, two whole pages at once after a quiet
-moment, four pages waiting, and a 503 past that. Letting calls through at half the pace the shared queue empties,
-it can never fill it. Below the breaker for the reason the shared one is.
+**A page takes its turn before its first call** (`GamePageShare`): one every two and a half seconds, six at once
+after a quiet spell, which is somebody opening several games in tabs, and four waiting. Past that it is a 503.
+A page let in is not held up again, so it comes out whole.
 
-**A page pays for its three calls when it asks for its game**, and its completion times and related games are not
-charged again (`GamePageShare.CallsPerPage`). Charged one at a time, a crawl leaves pages let in without their
-parts, which the edge may not keep. A game that turns out not to exist has paid for three, which is no loss.
+**A page is reckoned at five calls**: the game, its completion times, its related games, and the two its news
+takes, which a browser asks for once the page runs. A crawler that gets past the challenge runs one. **The news is
+reckoned and never refused**: a page the edge has kept asks for it too, and a refusal is answered as a game with
+no news, so the panel would vanish from pages that cost nothing.
 
-**The news on a game page is charged too**, one call at a time. Only a page that runs in a browser asks for it, and
-a crawler that gets past the challenge is one that runs a browser.
+**Counted in pages, and not by a limiter on the client**, where this was at first. Review found what that does,
+and a test that failed on it holds each:
+
+- **It kept the circuit closed through an outage.** The breaker takes an outcome it does not handle for a
+  success, and a refusal is one, so a crawl's refusals outnumbered IGDB's failures and everybody else waited
+  each failure out.
+- **It charged a page again** for every retry, and for the token the first page after a deploy asks for.
+
+**Everybody who opens one game at once shares one read of it** (`SharedReads`), and so one turn. A link posted
+where many people see it would otherwise spend the share on a single game and refuse the rest of them. The read
+is not the first reader's, so it goes on when they leave, and is given up when the last one does.
 
 Measured against a stand-in for IGDB: five uncached game pages a second for twenty-five seconds, and a new search
 every second beside them.
 
 | | Before | With the share |
 |---|---|---|
-| Searches refused | 11 of 25 | none |
-| A search, median and worst | 2.7 s and 16.1 s | 0.15 s and 0.29 s |
-| Game pages answered, and whole | 102, and 34 | 23, and 23 |
-| One uncached page on a quiet site | 0.69 s | 0.68 s |
+| Searches refused | 14 of 25 | none |
+| The slowest search | 15.8 s | 2.1 s |
+| Game pages answered, and whole | 104, and 33 | 20, and 20 |
+| One uncached page on a quiet site | 0.56 s | 0.57 s |
+
+The slowest search is one behind the six pages let in as the crawl begins; the median was 0.16 s.
 
 **A member is held to it as well.** The API cannot tell one's visit to a game page from a crawler's, so in a crawl
-that reaches the server an uncached game page is mostly a 503, "busy", for everybody. One the edge or the API
-already holds is not, nor is anything else on the site.
+that reaches the server an uncached game page is mostly a 503, "busy", for everybody, and more than ten uncached
+games opened at the same moment are partly refused on a quiet day too. A page the edge or the API already holds is
+not, nor is anything else on the site.
 
 **A refusal is logged without its stack.** It is the same ten kilobytes every time, and a crawl is now refused by
 the thousand, at $0.63 a gigabyte.

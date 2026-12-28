@@ -1,127 +1,162 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Text;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using MyVideoGameList.Server.DTOs;
 using MyVideoGameList.Server.Services;
-using NSubstitute;
+using Polly.CircuitBreaker;
 using Polly.RateLimiting;
 
 namespace MyVideoGameList.Server.Tests;
 
 /// <summary>
-/// Game pages have half of IGDB's calls between them, and what they do with it holds nothing else up
-/// (ADR 0034 §6). The limiter is the one <c>Program.cs</c> puts on the client, with IGDB answering at once.
+/// Game pages have about half of IGDB's calls between them, and what they do with it neither holds up nor
+/// misleads anything else (ADR 0034 §6). Each service here is behind the client <c>Program.cs</c> builds, retries,
+/// breaker and limiter included, with an IGDB and a Steam that answer at once.
 /// </summary>
 public class GamePageShareTests
 {
-    private sealed class Answering : HttpMessageHandler
+    /// <summary>As many pages as may be let in or kept waiting at one moment.</summary>
+    private const int Room = GamePageShare.AtOnce + GamePageShare.Waiting;
+
+    private sealed class Upstreams : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        /// <summary>Whether IGDB answers a query with a 500, asked with how many it has been asked so far.</summary>
+        public Func<int, bool> Fails { get; init; } = _ => false;
+
+        /// <summary>Awaited before IGDB answers a query, with the token it was sent under.</summary>
+        public Func<CancellationToken, Task> Hold { get; init; } = _ => Task.CompletedTask;
+
+        public ConcurrentQueue<string> Queries { get; } = new();
+
+        /// <summary>How many times IGDB was asked for a page's game, which its parts' queries do not ask for by the id alone.</summary>
+        public int Pages => Queries.Count(query => query.Contains("where id = 7346;"));
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "id.twitch.tv") return Json("""{"access_token":"t","expires_in":5000,"token_type":"bearer"}""");
+            if (uri.Host == "api.steampowered.com")
+                return Json("""{"appnews":{"newsitems":[{"gid":"1","title":"Patch 1.1","url":"https://steam.test/1","date":1700000000}]}}""");
+
+            var query = await request.Content!.ReadAsStringAsync(cancellationToken);
+            Queries.Enqueue(query);
+            var fails = Fails(Queries.Count);
+            await Hold(cancellationToken);
+            if (fails) return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+            if (uri.AbsolutePath.EndsWith("/external_games")) return Json("""[{"game":7346,"uid":"440","external_game_source":1}]""");
+            if (uri.AbsolutePath.EndsWith("/games") && query.Contains("where id = ")) return Json("""[{"id":7346,"name":"Breath of the Wild"}]""");
+            return Json(uri.AbsolutePath.EndsWith("/games") && query.Contains("7346") ? """[{"id":7346,"name":"Breath of the Wild"}]""" : "[]");
+        }
+
+        private static HttpResponseMessage Json(string body) =>
+            new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     }
 
-    private static ServiceProvider Services()
+    private static (IgdbService Igdb, SteamNewsService News) Services(Upstreams upstreams)
     {
         var services = new ServiceCollection();
-        services.AddHttpClient("Igdb").ConfigurePrimaryHttpMessageHandler(() => new Answering()).AddIgdbResilience();
-        return services.BuildServiceProvider();
+        services.AddHttpClient("Igdb").ConfigurePrimaryHttpMessageHandler(() => upstreams).AddIgdbResilience();
+        services.AddHttpClient("Steam").ConfigurePrimaryHttpMessageHandler(() => upstreams);
+        var clients = services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Igdb:ClientId"] = "id",
+            ["Igdb:ClientSecret"] = "secret",
+        }).Build();
+
+        var igdb = new IgdbService(clients, configuration, new MemoryCache(new MemoryCacheOptions()), NullLogger<IgdbService>.Instance);
+        return (igdb, new SteamNewsService(
+            clients, igdb, new MemoryCache(new MemoryCacheOptions()), TimeProvider.System, NullLogger<SteamNewsService>.Instance));
     }
 
-    private static Task<HttpResponseMessage> Call(ServiceProvider services, CancellationToken cancellationToken = default) =>
-        services.GetRequiredService<IHttpClientFactory>().CreateClient("Igdb")
-            .PostAsync("https://igdb.test/v4/games", new StringContent(string.Empty), cancellationToken);
+    /// <summary>Asks for this many games nobody has looked at, all at once.</summary>
+    private static List<Task<GameDto?>> Crawl(IgdbService igdb, int pages, CancellationToken cancellationToken = default) =>
+        [.. Enumerable.Range(1, pages).Select(id => igdb.GetGameByIdAsync(id, cancellationToken))];
 
-    private static Task<HttpResponseMessage> Page(ServiceProvider services, CancellationToken cancellationToken = default) =>
-        GamePageShare.ChargeAsync(GamePageShare.CallsPerPage, () => Call(services, cancellationToken));
-
-    [Fact]
-    public async Task ACrawlOfGamePages_IsRefusedPastItsShare_AndHoldsNothingElseUp()
+    /// <summary>Waits, for a second at most, until this many of the pages have been refused, and answers with those that have.</summary>
+    private static async Task<List<Exception>> Refusals(List<Task<GameDto?>> pages, int expected)
     {
-        await using var services = Services();
-        using var over = new CancellationTokenSource();
-
-        var pages = Enumerable.Range(0, 40).Select(_ => Page(services, over.Token)).ToList();
-
-        // Two pages at once and four that wait. The rest are told so now, not after a queue's length.
-        const int letIn = (IgdbResilience.GamePageBurst + IgdbResilience.GamePageQueue) / GamePageShare.CallsPerPage;
         var started = Stopwatch.GetTimestamp();
-        while (pages.Count(page => page.IsFaulted) < 40 - letIn && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1))
+        while (pages.Count(page => page.IsFaulted) < expected && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1))
             await Task.Delay(10);
-        var refused = pages.Where(page => page.IsFaulted).ToList();
-        Assert.Equal(40 - letIn, refused.Count);
-        Assert.All(refused, page =>
-        {
-            var rejected = Assert.IsType<RateLimiterRejectedException>(page.Exception!.InnerException);
-            Assert.NotNull(rejected.RetryAfter);
-        });
-
-        // With pages still waiting, a search goes out at once.
-        started = Stopwatch.GetTimestamp();
-        using var search = await Call(services);
-        Assert.Equal(HttpStatusCode.OK, search.StatusCode);
-        Assert.True(Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1), "A search waited behind game pages.");
-        Assert.Contains(pages, page => !page.IsCompleted);
-
-        await over.CancelAsync();
-        await Task.WhenAll(pages.Select(page => page.ContinueWith(_ => { }, TaskScheduler.Default)));
+        return [.. pages.Where(page => page.IsFaulted).Select(page => page.Exception!.InnerException!)];
     }
 
     [Fact]
-    public async Task CallsThatAreNoGamePages_AreNotHeldToTheShare()
+    public async Task ACrawl_IsRefusedPastItsShare_AndASearchStillGoesOut()
     {
-        await using var services = Services();
-
-        // More than a share's burst and queue together, all of which the shared queue has room for.
+        var (igdb, _) = Services(new Upstreams());
         using var over = new CancellationTokenSource();
-        var calls = Enumerable.Range(0, IgdbResilience.GamePageBurst + IgdbResilience.GamePageQueue + 1)
-            .Select(_ => Call(services, over.Token)).ToList();
 
-        Assert.DoesNotContain(calls, call => call.IsFaulted);
+        var pages = Crawl(igdb, Room + 30, over.Token);
 
+        // Told so at once, and when to come back, rather than after a queue's length.
+        var refused = await Refusals(pages, 30);
+        Assert.Equal(30, refused.Count);
+        Assert.All(refused, refusal => Assert.NotNull(Assert.IsType<RateLimiterRejectedException>(refusal).RetryAfter));
+
+        // Behind the few pages let in, and never behind the crawl: forty pages would be half a minute of IGDB.
+        await igdb.GetGamesAsync(search: "zelda", cancellationToken: over.Token).WaitAsync(TimeSpan.FromSeconds(8));
         await over.CancelAsync();
-        await Task.WhenAll(calls.Select(call => call.ContinueWith(_ => { }, TaskScheduler.Default)));
     }
 
     [Fact]
-    public async Task GetGameByIdAsync_ChargesTheWholePageToTheGame_AndItsPartsNothing()
+    public async Task ACrawlDuringAnOutage_DoesNotKeepTheCircuitClosed()
     {
-        var charged = new List<(string Path, int Calls)>();
-        var igdb = new StubIgdb(_ => """[{"id":7346,"name":"Breath of the Wild"}]""")
-        {
-            Hold = (path, _) =>
-            {
-                lock (charged) charged.Add((path, GamePageShare.Charged));
-                return Task.CompletedTask;
-            },
-        };
+        // The breaker takes an outcome it does not handle for a success, and a refusal is one: seen by it, the
+        // refusals of a crawl outnumber the failures of an outage, and everybody waits each of those out.
+        var (igdb, _) = Services(new Upstreams { Fails = _ => true });
+        using var over = new CancellationTokenSource();
 
-        Assert.NotNull(await igdb.NewService().GetGameByIdAsync(7346));
+        _ = Crawl(igdb, Room + 60, over.Token);
+        var others = Enumerable.Range(1000, 4).Select(id => igdb.GetGamesByIdsUncachedAsync([id], over.Token)).ToList();
+        await Task.WhenAll(others.Select(other => other.ContinueWith(_ => { }, TaskScheduler.Default)));
 
-        // The game, then its completion times and its related games, in whichever order.
-        Assert.Equal(GamePageShare.CallsPerPage, charged.Count);
-        Assert.Equal(GamePageShare.CallsPerPage, charged[0].Calls);
-        Assert.All(charged.Skip(1), call => Assert.Equal(0, call.Calls));
-        Assert.Equal(0, GamePageShare.Charged);
+        await Assert.ThrowsAsync<BrokenCircuitException>(() => igdb.GetGamesByIdsUncachedAsync([2000], over.Token));
+        await over.CancelAsync();
     }
 
     [Fact]
-    public async Task AGamePagesNews_IsChargedToTheShare_AndTheNewsPagesIsNot()
+    public async Task ACrawl_LeavesTheNewsOnAGamePageThatIsAlreadyKept()
     {
-        var charged = new List<int>();
-        var igdb = Substitute.For<IIgdbService>();
-        igdb.GetSteamAppIdsAsync(Arg.Any<IEnumerable<int>>(), Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            charged.Add(GamePageShare.Charged);
-            return new Dictionary<int, int>();
-        });
-        var news = new SteamNewsService(
-            Substitute.For<IHttpClientFactory>(), igdb, new MemoryCache(new MemoryCacheOptions()),
-            TimeProvider.System, NullLogger<SteamNewsService>.Instance);
+        // A page the edge holds asks the API for nothing but its members' figures and this.
+        var (igdb, news) = Services(new Upstreams());
+        using var over = new CancellationTokenSource();
+        await Refusals(Crawl(igdb, Room + 30, over.Token), 30);
 
-        await news.GetNewsForGameAsync(7346);
-        await news.GetLatestNewsAsync([7346]);
+        Assert.NotEmpty(await news.GetNewsForGameAsync(7346, cancellationToken: over.Token));
+        await over.CancelAsync();
+    }
 
-        Assert.Equal([1, 0], charged);
+    [Fact]
+    public async Task APage_IsChargedOnce_WhateverItsTokenAndItsRetriesTake()
+    {
+        // The first page after a deploy, with no token yet, and IGDB failing it once.
+        var (igdb, _) = Services(new Upstreams { Fails = asked => asked == 1 });
+        using var over = new CancellationTokenSource();
+        Assert.NotNull(await igdb.GetGameByIdAsync(7346, over.Token));
+
+        // One page's worth is gone, and perhaps already back.
+        Assert.Empty(await Refusals(Crawl(igdb, Room - 1, over.Token), 1));
+        await over.CancelAsync();
+    }
+
+    [Fact]
+    public async Task ReadersOfOneGameAtOnce_ShareOneRead()
+    {
+        var upstreams = new Upstreams { Hold = _ => Task.Delay(50, CancellationToken.None) };
+        var (igdb, _) = Services(upstreams);
+
+        var readers = await Task.WhenAll(Enumerable.Range(0, Room + 30).Select(_ => igdb.GetGameByIdAsync(7346)));
+
+        Assert.All(readers, game => Assert.Equal("Breath of the Wild", game?.Title));
+        Assert.Equal(1, upstreams.Pages);
+        // The game and its two parts, whoever was waiting for them.
+        Assert.Equal(3, upstreams.Queries.Count);
     }
 }

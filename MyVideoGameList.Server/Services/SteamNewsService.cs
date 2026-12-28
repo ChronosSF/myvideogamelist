@@ -152,9 +152,8 @@ public partial class SteamNewsService(
 
     public async Task<IReadOnlyList<NewsItemDto>> GetNewsForGameAsync(
         int igdbGameId, int count = 5, CancellationToken cancellationToken = default)
-        // No per-game cap: every item on a single-game panel comes from that one game by design. A game page is
-        // what asks, once it runs in a browser, so its one or two IGDB calls come out of game pages' share.
-        => await GamePageShare.ChargeAsync(1, () => GetLatestNewsAsync([igdbGameId], count, null, cancellationToken));
+        // No per-game cap: every item on a single-game panel comes from that one game by design.
+        => await GetLatestNewsAsync([igdbGameId], count, null, cancellationToken);
 
     public async Task<IReadOnlyList<NewsItemDto>> GetLatestNewsAsync(
         IEnumerable<int> igdbGameIds,

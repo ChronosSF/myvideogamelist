@@ -1,7 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
-using Polly.RateLimiting;
 
 namespace MyVideoGameList.Server.Services;
 
@@ -27,25 +26,7 @@ public static class IgdbResilience
     /// second instance doubles what IGDB sees; the shared limit belongs with the distributed
     /// cache, which is what stops the instances duplicating each other's work in the first place.
     /// </summary>
-    private const int RequestsPerSecond = 4;
-
-    /// <summary>
-    /// How many of those game pages may have between them: half, so that whatever walks them leaves the other
-    /// half to everything else (ADR 0034 §6).
-    /// </summary>
-    private const int GamePageRequestsPerSecond = RequestsPerSecond / 2;
-
-    /// <summary>
-    /// What game pages may have at once after a quiet moment: two whole pages, so that opening one is as quick as
-    /// it was without the share.
-    /// </summary>
-    internal const int GamePageBurst = 2 * GamePageShare.CallsPerPage;
-
-    /// <summary>
-    /// How much may wait for the share: four pages, which is six seconds for the last of them. Past that a page is
-    /// refused at once, a 503, rather than keeping somebody for longer than they would wait.
-    /// </summary>
-    internal const int GamePageQueue = 4 * GamePageShare.CallsPerPage;
+    internal const int RequestsPerSecond = 4;
 
     /// <summary>
     /// The order below is the whole design, and the obvious arrangement is wrong.
@@ -67,25 +48,9 @@ public static class IgdbResilience
     /// The cost of the new order is latency — three attempts may now each wait for a permit — so a
     /// total timeout bounds the whole operation from the outside.
     /// </para>
-    /// <para>
-    /// The game pages' share is just above the limiter, so a game page takes its turn there before it can stand
-    /// in the queue everybody shares: at half the pace that queue empties, it never fills it.
-    /// </para>
     /// </remarks>
     public static IHttpClientBuilder AddIgdbResilience(this IHttpClientBuilder builder)
     {
-        // Only what a game page is charged is counted, and nothing else is held up here at all.
-        var gamePages = PartitionedRateLimiter.Create<int, bool>(charged => charged > 0
-            ? RateLimitPartition.GetTokenBucketLimiter(true, _ => new TokenBucketRateLimiterOptions
-            {
-                TokenLimit = GamePageBurst,
-                TokensPerPeriod = 1,
-                ReplenishmentPeriod = TimeSpan.FromSeconds(1.0 / GamePageRequestsPerSecond),
-                QueueLimit = GamePageQueue,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-            })
-            : RateLimitPartition.GetNoLimiter(false));
-
         builder.AddResilienceHandler("igdb", pipeline => pipeline
 
             // The ceiling on everything below, retries and queueing included. Somebody is waiting
@@ -112,13 +77,6 @@ public static class IgdbResilience
                 MinimumThroughput = 8,
                 FailureRatio = 0.5,
                 BreakDuration = TimeSpan.FromSeconds(15)
-            })
-
-            .AddRateLimiter(new RateLimiterStrategyOptions
-            {
-                Name = "GamePages",
-                RateLimiter = arguments => gamePages.AcquireAsync(
-                    GamePageShare.Charged, GamePageShare.Charged, arguments.Context.CancellationToken)
             })
 
             // A token bucket rather than a window, and the difference is the whole point: a

@@ -345,15 +345,29 @@ public class IgdbService(
         if (cache.TryGetValue(cacheKey, out GameDetail? cached))
             return cached is null ? null : await WithPartsAsync(cached, cancellationToken);
 
+        // Everybody who opens one game at once waits on one read of it, and it has one page's turn: a link posted
+        // where many people see it would otherwise spend the share on a single game (ADR 0034 §6).
+        return await gameReads.JoinAsync(id, abandoned => ReadGameAsync(id, cacheKey, abandoned), cancellationToken);
+    }
+
+    /// <summary>The reads of a game's page now under way, by the game's id.</summary>
+    private readonly SharedReads<int, GameDto?> gameReads = new();
+
+    /// <summary>What game pages may spend of IGDB's calls. One for the process, as this service is.</summary>
+    private readonly GamePageShare gamePages = new();
+
+    /// <summary>A game as IGDB has it now, with its parts, once it is a page's turn.</summary>
+    private async Task<GameDto?> ReadGameAsync(int id, string cacheKey, CancellationToken cancellationToken)
+    {
+        await gamePages.TakeAsync(cancellationToken);
+
         var query = new StringBuilder()
             .AppendLine(GameDetailFields)
             .AppendLine($"where id = {id};")
             .AppendLine("limit 1;")
             .ToString();
 
-        // The whole page is charged here, so WithPartsAsync's two calls are not charged again.
-        var igdbGames = await GamePageShare.ChargeAsync(
-            GamePageShare.CallsPerPage, () => QueryAsync<IgdbGame>(GamesEndpoint, query, cancellationToken));
+        var igdbGames = await QueryAsync<IgdbGame>(GamesEndpoint, query, cancellationToken);
         var igdbGame = igdbGames.FirstOrDefault();
 
         if (igdbGame is null)
