@@ -351,7 +351,9 @@ public class IgdbService(
             .AppendLine("limit 1;")
             .ToString();
 
-        var igdbGames = await QueryAsync<IgdbGame>(GamesEndpoint, query, cancellationToken);
+        // The whole page is charged here, so WithPartsAsync's two calls are not charged again.
+        var igdbGames = await GamePageShare.ChargeAsync(
+            GamePageShare.CallsPerPage, () => QueryAsync<IgdbGame>(GamesEndpoint, query, cancellationToken));
         var igdbGame = igdbGames.FirstOrDefault();
 
         if (igdbGame is null)

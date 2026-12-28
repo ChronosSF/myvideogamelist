@@ -10,8 +10,8 @@ namespace MyVideoGameList.Server.Errors;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The IGDB pipeline paces calls at four a second and queues a burst sixty-four deep
-/// (<c>Services/IgdbResilience.cs</c>). Past that the limiter refuses, and without this the
+/// The IGDB pipeline paces calls at four a second and queues a burst sixty-four deep, and game pages at two and
+/// four pages deep (<c>Services/IgdbResilience.cs</c>). Past either the limiter refuses, and without this the
 /// refusal surfaced as a 500 — an application fault, which it is not. It is this app deciding to
 /// protect a third party's documented limit under a load spike, and the honest answer is "busy,
 /// try shortly".
@@ -34,8 +34,9 @@ public sealed class UpstreamBusyHandler(
 
         // Nothing from the request is logged: the fact worth having is that the queue filled, and
         // it is about load rather than about who asked. A sustained rate of this is the signal
-        // that the cache in front of IGDB is not doing its job.
-        logger.LogWarning(exception, "The IGDB rate limiter refused a call; its queue is full");
+        // that the cache in front of IGDB is not doing its job, or that game pages are being crawled. Without
+        // the exception: its stack is the same ten kilobytes every time, and a crawl is refused by the thousand.
+        logger.LogWarning("The IGDB rate limiter refused a call; its queue is full");
 
         httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
 

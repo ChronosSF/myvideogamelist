@@ -2,7 +2,8 @@
 
 **Status:** Implemented. §5's `traceId` is the request's W3C trace id since
 [0059](0059-a-request-is-known-by-its-trace-and-a-build-by-its-commit.md), the same id the page that made
-the call names, rather than ASP.NET's request identifier.
+the call names, rather than ASP.NET's request identifier. §6, the game pages' share of the limiter, was added
+on 2026-12-28.
 
 ## Context
 
@@ -35,6 +36,7 @@ described the identical situation — a third party that did not answer — as a
 | Total timeout | 30s | The ceiling on everything below, retries and queueing included |
 | Retry | 2 attempts, 1s base, exponential with jitter | The caller is a page somebody is watching. This is for riding out a dropped connection or one 429, not persistence |
 | Circuit breaker | 50% of a 30s sample, 8 minimum, 15s break | Retrying into an outage turns one failure into three, and each holds a request open here |
+| Game pages' share | Token bucket: two calls a second, a burst of six, twelve waiting | §6. Nothing else is held up by it |
 | Rate limiter | Token bucket: four tokens, one back every 250ms, queue 64 | IGDB's documented ceiling. A burst queues rather than failing; past the queue's depth it is refused, which §3 turns into a 503 |
 | Attempt timeout | 10s | A page that is going to fail should fail while the reader is still there. Innermost, so waiting for a permit is not charged to it |
 
@@ -110,6 +112,42 @@ customisation only reaches responses written through the service.
 The client already read `title` and `detail` on the game page; `AuthProvider` learned to, so the
 one place where the fallback would be actively misleading — a rate-limited login reading as
 "Login failed" — says what actually happened.
+
+### 6. Game pages may spend half of the budget between them
+
+Added on 2026-12-28, after a crawl of dev that asked for hundreds of games a minute nobody had looked at. Each
+cost three calls, so game pages filled the queue everybody shares, and the home page, a search and a member's
+releases waited sixteen seconds behind them or were refused.
+[0119](0119-a-game-page-is-given-to-a-browser-that-answers-a-challenge-on-dev-alone.md) stops that crawl at the
+edge. This is for the one that gets past it, and for a launch day.
+
+**A limiter of their own, just above the shared one:** two calls a second, two whole pages at once after a quiet
+moment, four pages waiting, and a 503 past that. Letting calls through at half the pace the shared queue empties,
+it can never fill it. Below the breaker for the reason the shared one is.
+
+**A page pays for its three calls when it asks for its game**, and its completion times and related games are not
+charged again (`GamePageShare.CallsPerPage`). Charged one at a time, a crawl leaves pages let in without their
+parts, which the edge may not keep. A game that turns out not to exist has paid for three, which is no loss.
+
+**The news on a game page is charged too**, one call at a time. Only a page that runs in a browser asks for it, and
+a crawler that gets past the challenge is one that runs a browser.
+
+Measured against a stand-in for IGDB: five uncached game pages a second for twenty-five seconds, and a new search
+every second beside them.
+
+| | Before | With the share |
+|---|---|---|
+| Searches refused | 11 of 25 | none |
+| A search, median and worst | 2.7 s and 16.1 s | 0.15 s and 0.29 s |
+| Game pages answered, and whole | 102, and 34 | 23, and 23 |
+| One uncached page on a quiet site | 0.69 s | 0.68 s |
+
+**A member is held to it as well.** The API cannot tell one's visit to a game page from a crawler's, so in a crawl
+that reaches the server an uncached game page is mostly a 503, "busy", for everybody. One the edge or the API
+already holds is not, nor is anything else on the site.
+
+**A refusal is logged without its stack.** It is the same ten kilobytes every time, and a crawl is now refused by
+the thousand, at $0.63 a gigabyte.
 
 ## Consequences
 
