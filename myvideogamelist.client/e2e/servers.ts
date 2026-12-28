@@ -8,13 +8,11 @@ const API_PROJECT = fileURLToPath(new URL('../../MyVideoGameList.Server', import
 const CLIENT = fileURLToPath(new URL('..', import.meta.url));
 
 /**
- * What Development would log at Information and a failed run's log is better without: every SQL
- * statement, and each IGDB call five times over. Arguments rather than environment variables, because a
- * name with dots in it does not survive the shell the API is started through on Linux.
+ * What Development logs at Information and a failed run's log is better without: every SQL statement. An
+ * argument rather than an environment variable, because a name with dots in it does not survive the shell
+ * the API is started through on Linux.
  */
-const QUIETER = ['Microsoft.EntityFrameworkCore.Database.Command', 'System.Net.Http.HttpClient', 'Polly']
-    .map(category => `--Logging:LogLevel:${category}=Warning`)
-    .join(' ');
+const QUIETER = '--Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command=Warning';
 
 /**
  * The two servers under test, started as they are deployed (ADR 0060 §1): the API under `dotnet run`,

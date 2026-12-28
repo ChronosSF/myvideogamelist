@@ -37,11 +37,11 @@
  * profile those checks are skipped, and the run says so. Every request this script sends through the
  * distribution is counted, and when the rule's limit is known the last check
  * is that the run stayed under half of it, which leaves the rest for whoever runs it to browse with
- * from the same address. Behind basic auth a run sends 47 such requests with the pair, 58 with
- * --limiter, and 9 without; of an open site, 46, or 57 with --limiter. Production's has www to ask about
- * and no challenge: one fewer, and one more without the pair.
+ * from the same address. Behind basic auth a run sends 48 such requests with the pair, 59 with
+ * --limiter, and 9 without; of an open site, 47, or 58 with --limiter. Production's has www to ask about:
+ * one more of each.
  *
- * Where a game page is behind the web ACL's challenge (ADR 0119) this script is refused one, not being a
+ * A game page is behind the web ACL's challenge (ADR 0119), and this script is refused one, not being a
  * browser. So it checks that it is, reads the page's cache policy from the .data a move inside the site
  * asks for, which no challenge is on, and asks what the edge does with a shared page of /games instead.
  *
@@ -163,10 +163,12 @@ async function theFirewall(who) {
     report(rate?.AggregateKeyType === 'IP' && answer === 429 && acl?.DefaultAction?.Allow !== undefined,
         'the web ACL allows by default, and its first rule is a rate rule, keyed on the address, that answers 429',
         rate ? `${rate.Limit} requests in ${rate.EvaluationWindowSec} s, answering ${answer}` : `${rules.length} rules`);
-    const others = rules.slice(1).map((r) => `${r.Name} (${Object.keys(r.Action ?? {})[0] ?? 'no action'})`);
-    const meant = WHERE.challengesGamePages ? ['challenge-game-pages (Challenge)'] : [];
+    // Bot Control labels a request for the rules after it to read, and refuses nobody: a group has an override
+    // where a rule has an action (ADR 0120).
+    const others = rules.slice(1).map((r) => `${r.Name} (${Object.keys(r.Action ?? r.OverrideAction ?? {})[0] ?? 'no action'})`);
+    const meant = ['bot-control (Count)', 'unverified-search-crawlers (Count)', 'discord-previews (Challenge)', 'challenge-game-pages (Challenge)'];
     report(acl !== undefined && others.join() === meant.join(),
-        `the web ACL's other rules are ${meant.join(', ') || 'none'}`,
+        `the web ACL's other rules are ${meant.join(', ')}`,
         `${others.join(', ') || 'none'}${others.join() === meant.join() ? '' : `; ${WAF_STACK} is deployed by hand, never by the pipeline`}`);
 
     const logging = aws(['wafv2', 'get-logging-configuration', '--resource-arn', arn, '--region', EDGE_REGION])?.LoggingConfiguration;
@@ -480,7 +482,7 @@ async function cacheHeaders() {
     const expected = {
         '/': 'public, max-age=0, s-maxage=300, stale-while-revalidate=600',
         '/games': 'public, max-age=0, s-maxage=600, stale-while-revalidate=3600',
-        [WHERE.challengesGamePages ? `/games/${GAME}.data` : `/games/${GAME}`]: 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
+        [`/games/${GAME}.data`]: 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
         '/lists': 'private, no-store',
         '/wishlist': 'private, no-store',
         '/user': 'private, no-store',
@@ -514,7 +516,9 @@ async function cacheHeaders() {
  * itself in a header (ADR 0119). Asked for as a browser asks, since the challenge's page is sent only to a
  * request that accepts HTML. What it cannot show is a browser getting through, which a person has to.
  *
- * But a search engine's crawler is let by, since the challenge carries no `noindex` and the page does.
+ * A search engine's crawler is let by, since the challenge carries no `noindex` and the page does: by its name
+ * where the verification is on trial, and only from an address AWS WAF has verified anywhere else, which this
+ * machine's is not (ADR 0120). Discord's preview is let by on its name everywhere, a few at a time.
  */
 async function theChallenge() {
     const r = await get(`/games/${GAME}`, { auth: true, headers: { accept: 'text/html' } });
@@ -524,8 +528,15 @@ async function theChallenge() {
 
     const crawler = await get(`/games/${GAME}`, { auth: true, headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' } });
     const robots = crawler.headers.get('x-robots-tag');
-    report(crawler.status === 200 && /noindex/.test(robots ?? ''), 'a search engine\'s crawler is given the page, and its noindex',
-        `${crawler.status}, x-robots-tag ${robots ?? '(none)'}`);
+    if (WHERE.trustsCrawlerNames) {
+        report(crawler.status === 200 && /noindex/.test(robots ?? ''), 'a search engine\'s crawler is given the page, and its noindex',
+            `${crawler.status}, x-robots-tag ${robots ?? '(none)'}`);
+    } else {
+        report(crawler.status === 202, 'a client that only calls itself Googlebot is challenged like any other', `${crawler.status}`);
+    }
+
+    const discord = await get(`/games/${GAME}`, { auth: true, headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' } });
+    report(discord.status === 200 && /property="og:title"/.test(discord.body), 'Discord is given the page its preview is drawn from', `${discord.status}`);
 }
 
 async function cacheBehaviour() {
@@ -581,8 +592,8 @@ async function cacheBehaviour() {
         'route discovery (/__manifest) answers the routes asked for, by paths and version',
         version ? `${discovered.status}, ${discovered.body.slice(0, 40)}` : 'no manifest version in the home page');
 
-    // A page the default behaviour keeps: a game's, or the games page where a game's is challenged.
-    const shared = WHERE.challengesGamePages ? '/games' : `/games/${GAME}`;
+    // A page the default behaviour keeps, and not a game's, which is challenged.
+    const shared = '/games';
     const page = await get(shared, { auth: true });
     const again = await get(shared, { auth: true });
     report(/^(Hit|RefreshHit)$/.test(xcache(again)), `${shared} is served from the edge on the second request`, `${xcache(page)}, then ${xcache(again)}`);
@@ -667,7 +678,7 @@ try {
         await deployedCommit(who.ok);
         await crawlers();
         await cacheHeaders();
-        if (WHERE.challengesGamePages) await theChallenge();
+        await theChallenge();
         await cacheBehaviour();
         await writeGuard();
         if (ARGS.includes('--limiter')) await limiter();

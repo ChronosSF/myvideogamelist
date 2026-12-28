@@ -363,10 +363,14 @@ public partial class SteamNewsService(
             using var response = await client.GetAsync(url, cancellationToken);
 
             // A retired or region-locked AppID answers 4xx. That is a normal outcome for a game
-            // IGDB still lists, not a fault worth an error-level log.
+            // IGDB still lists, not a fault worth a warning. But it is also what Steam refusing us
+            // altogether looks like, and the feed is then kept as an empty one, so each is written at a
+            // level a deployed log keeps: nothing else in it would say why the news had gone (ADR 0059).
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
             {
-                logger.LogDebug("Steam has no accessible news feed for AppID {AppId}.", feed.AppId);
+                logger.LogInformation(
+                    "Steam answered {StatusCode} for AppID {AppId}: no news feed to read.",
+                    (int)response.StatusCode, feed.AppId);
                 return [];
             }
 

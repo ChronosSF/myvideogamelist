@@ -44,11 +44,12 @@ public sealed record Site(string Env)
     public bool Indexable => IsProduction;
 
     /// <summary>
-    /// Whether the web ACL has a browser prove it runs scripts before it is given a game page (ADR 0119).
-    /// Only where nothing is to be indexed: the challenge lets a search engine's crawler by on its name alone,
-    /// which is enough to tell it <c>noindex</c> and not enough to keep an indexable site open to it.
+    /// Whether the challenge on game pages lets a search engine's crawler by on its name alone, as well as one
+    /// AWS WAF has verified (ADR 0120). Never production's, where a crawler that lied would be let by too. Any
+    /// other environment's while the verification is on trial, so that a real one it fails to know is still told
+    /// <c>noindex</c>, and is counted.
     /// </summary>
-    public bool ChallengesGamePages => !Indexable;
+    public bool TrustsCrawlerNames => !IsProduction;
 
     /// <summary>The Cloud Map private namespace the SSR server finds the API through.</summary>
     public string InternalDomain => $"{Prefix}.internal";
