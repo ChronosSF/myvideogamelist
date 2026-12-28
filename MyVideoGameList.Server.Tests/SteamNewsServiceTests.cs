@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MyVideoGameList.Server.DTOs;
 using MyVideoGameList.Server.Models.Steam;
@@ -59,7 +60,8 @@ public class GetLatestNewsAsyncTests
     /// every URL it is asked for into <paramref name="asked"/>.
     /// </summary>
     private static SteamNewsService NewService(
-        IIgdbService igdb, Func<HttpResponseMessage>? steam = null, List<Uri>? asked = null)
+        IIgdbService igdb, Func<HttpResponseMessage>? steam = null, List<Uri>? asked = null,
+        ILogger<SteamNewsService>? logger = null)
     {
         var factory = Substitute.For<IHttpClientFactory>();
         factory.CreateClient("Steam").Returns(_ => new HttpClient(
@@ -67,7 +69,7 @@ public class GetLatestNewsAsyncTests
 
         return new SteamNewsService(
             factory, igdb, new MemoryCache(new MemoryCacheOptions()), TimeProvider.System,
-            NullLogger<SteamNewsService>.Instance);
+            logger ?? NullLogger<SteamNewsService>.Instance);
     }
 
     /// <summary>How many items the one feed asked for was asked for.</summary>
@@ -203,6 +205,23 @@ public class GetLatestNewsAsyncTests
             .GetLatestNewsAsync([Hades.Id]);
 
         Assert.Empty(news);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task GetLatestNewsAsync_SteamRefusesAFeed_SaysSoWhereADeployedLogKeepsIt(HttpStatusCode status)
+    {
+        // The HTTP client's own lines are off, so this is the only trace of Steam refusing every feed, which
+        // on the page looks like games with no news.
+        var logger = new ListLogger<SteamNewsService>();
+
+        Assert.Empty(await NewService(IgdbKnowingHades(), () => new HttpResponseMessage(status), logger: logger)
+            .GetLatestNewsAsync([Hades.Id]));
+
+        var line = Assert.Single(logger.At(LogLevel.Information));
+        Assert.Contains($"{(int)status}", line.Message);
+        Assert.Contains($"{HadesAppId}", line.Message);
     }
 
     [Fact]
