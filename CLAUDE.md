@@ -131,9 +131,10 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   environment and start the balancer billing again. Parked, a run builds master's images and stops, so
   run one before `resume`, which deploys the newest tag in ECR. Every deploy of `Migrate` or `App`, in the
   workflow and in the script, is `--exclusively`, so that the long-lived `Data` stack is never
-  redeployed as a dependency by something that only meant to deploy a release. The balancer admits
-  CloudFront's prefix list and nothing else, and its listener answers only the distribution that
-  sends the origin-verify header; the site is behind basic auth at the edge, with three public
+  redeployed as a dependency by something that only meant to deploy a release. **One service, `web`, runs both
+  processes in one ARM task**, the SSR server asking the API over loopback, behind a balancer with no public
+  address that only our distribution reaches, through a VPC origin (ADR 0121); stopping the API stops the site, and
+  an image pushed before that record does not start. The site is behind basic auth at the edge, with three public
   aggregate endpoints exempt, **except where `Site.BehindBasicAuth` is false, which it is for dev while the
   trial runs**: no behaviour then names the function, the App stack's `BasicAuth` output says which was
   deployed, and the smoke test, `resume` and `dev-check` read that rather than assume (ADR 0101). See `docs/decisions/0044-*`, `0046-*` and `infra/README.md`.
@@ -173,7 +174,7 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   that no log of ours records. Node's default is five seconds, and `react-router-serve` had no way to change
   it. So the server is our own, `server/index.ts`, which Node runs as TypeScript, in the image, `npm start`
   and both harnesses. `BalancerIdleTimeoutSeconds` in `AppStack.cs` is the one place the number is written:
-  the stack gives it to the balancer and to the SSR task as `BALANCER_IDLE_TIMEOUT_SECONDS`. **Never give
+  the stack gives it to the balancer and to the SSR server as `BALANCER_IDLE_TIMEOUT_SECONDS`. **Never give
   that variable a default**, in the server or the Dockerfile. CI never sees the task definition, so a
   default would let a misspelt name deploy a server on a guess; without one, that deploy fails and rolls
   back. Raising the timeout is a deploy whose old task keeps its old keep-alive until it is replaced; lowering
@@ -557,7 +558,7 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   draws the widget again after any failed attempt and the server never retries. That 502 carries a
   sentence of its own: `UpstreamFailureHandler`'s detail is about IGDB, so a call to any other service
   throws `UpstreamUnavailableException`. Each environment has its
-  own widget, its pair in `mvgl/<env>/turnstile`, set by hand; the page asks `GET /api/auth/turnstile`
+  own widget, its pair two parameters under `/mvgl/<env>/turnstile`, set by hand; the page asks `GET /api/auth/turnstile`
   for the site key when the form opens, **never with `credentials: 'omit'`**, which withholds the dev
   site's basic auth from a path its door does not let through. **A deployment with no keys starts and
   takes no sign-ups**, with a 503 and an error in the log, because the migration task boots the same host,

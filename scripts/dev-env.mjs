@@ -6,10 +6,10 @@
  * WHAT THIS IS FOR
  * ---------------------------------------------------------------------------------------------
  * An idle dev environment pays for its load balancer, not its containers (ADR 0044): awake it is
- * about $81 a month in Frankfurt from February 2027, and $94 until then, the edge's web ACL included (ADR 0098), and with the application
+ * about $60 a month in Frankfurt from February 2027, and $73 until then, the edge's web ACL included (ADR 0098), and with the application
  * stack destroyed, the database stopped and the web ACL's stack gone it is about $4.64. Parking is
  * five commands in a fixed order with a wait in the middle, and the order is load-bearing — stop the
- * database only once the application stack is gone, or /healthz keeps both tasks running and
+ * database only once the application stack is gone, or /healthz keeps the task running and
  * billing while every page fails, and destroy the web ACL only once the distribution that holds it
  * has gone with that stack, since AWS WAF refuses to delete an ACL something still uses. Resuming is the reverse
  * plus two lookups done by hand otherwise: the newest image tag in ECR, and whether the database
@@ -30,7 +30,7 @@
  *   node scripts/dev-env.mjs resume             start the database, migrate it at the newest tag,
  *                                               deploy the web ACL's stack, then App at that tag
  *                                               and the edge's alarms on its distribution, wait for
- *                                               both services, check the site, gate on
+ *                                               the service, check the site, gate on
  *   node scripts/dev-env.mjs resume --tag <sha> the same, at a tag of your choosing
  *
  * Options on every command: --env <name> (default dev), --profile <aws profile> (default
@@ -128,7 +128,7 @@ const INFRA = path.join(REPO_ROOT, 'infra');
 // beside them. From 1 February AWS charges about $7.30 for the distribution it protects and the same $0.60,
 // and nothing for the rest.
 const COST = {
-    awake: '≈ $94 a month, and ≈ $81 from February 2027: everything is running, the edge\'s web ACL included',
+    awake: '≈ $73 a month, and ≈ $60 from February 2027: everything is running, the edge\'s web ACL included',
     appOnly: '≈ $19 a month: the database runs, the application stack is gone',
     parked: '≈ $4.64 a month: the idle floor — storage, secrets, zones, images',
     broken: 'the application stack is up but the database is not: every page fails and the balancer bills anyway',
@@ -249,7 +249,7 @@ function databaseStatus() {
 }
 
 function services() {
-    const r = aws(['ecs', 'describe-services', '--cluster', NAMES.cluster, '--services', 'api', 'ssr',
+    const r = aws(['ecs', 'describe-services', '--cluster', NAMES.cluster, '--services', 'web',
         '--query', 'services[?status==`ACTIVE`].{name:serviceName,running:runningCount,desired:desiredCount}'],
         { allowFailure: true });
     return r.ok && Array.isArray(r.value) ? r.value : [];
@@ -291,8 +291,8 @@ function hasTag(repository, tag) {
 /**
  * The site answers through the distribution, behind basic auth at the edge (ADR 0046). Without
  * the pair the proof is the 401 that says the door is on; with MVGL_DEV_BASIC_AUTH set to
- * `user:password`, the proof is /healthz answering Healthy through CloudFront, the balancer and
- * its origin-verify rule. A new distribution can take a few minutes to answer by its alias. A
+ * `user:password`, the proof is /healthz answering Healthy through CloudFront and the
+ * balancer. A new distribution can take a few minutes to answer by its alias. A
  * function error rather than a 401 means the store has no key: the function fails closed.
  *
  * Deployed open (ADR 0101), the proof is /healthz answering Healthy to nobody in particular, and
@@ -695,7 +695,8 @@ async function resume() {
     note(`Deploying ${NAMES.appStack} at image tag ${tag}.`);
 
     // --exclusively: the Data stack is not redeployed as a dependency. The stack includes the
-    // distribution, so this takes several minutes longer than the services alone would.
+    // distribution and its private way in to the balancer, so this takes many minutes longer than
+    // the service alone would.
     cdk(['deploy', NAMES.appStack, '--exclusively', '-c', `imageTag=${tag}`, '--require-approval', 'never']);
 
     // The edge's alarms, which read the new distribution's id from App, so after it, and before the checks
@@ -713,8 +714,8 @@ async function resume() {
         { allowFailure: true });
     if (!watched) note(`${NAMES.edgeAlarmsStack} did not deploy; the resume carries on, and says so again at the end.`);
 
-    note('Waiting for both services to be stable…');
-    aws(['ecs', 'wait', 'services-stable', '--cluster', NAMES.cluster, '--services', 'api', 'ssr']);
+    note('Waiting for the service to be stable…');
+    aws(['ecs', 'wait', 'services-stable', '--cluster', NAMES.cluster, '--services', 'web']);
 
     const door = basicAuth();
     note(`Checking https://${NAMES.host}/healthz through the distribution — a new one can take a few minutes to answer by its alias.`);

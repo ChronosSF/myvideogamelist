@@ -172,16 +172,16 @@ function database(side, identifier) {
     return r.value;
 }
 
-/** The image tag a service's running task definition names for its first container. */
-function serviceTag(side, service) {
+/** The image tag a service's running task definition names for one of its containers. */
+function serviceTag(side, service, container) {
     const definition = aws(side, ['ecs', 'describe-services', '--cluster', `mvgl-${side.env}`, '--services', service,
         '--query', 'services[0].taskDefinition']).value;
-    return imageTag(side, definition);
+    return imageTag(side, definition, container);
 }
 
-function imageTag(side, definition) {
+function imageTag(side, definition, container) {
     const image = aws(side, ['ecs', 'describe-task-definition', '--task-definition', definition,
-        '--query', 'taskDefinition.containerDefinitions[0].image']).value;
+        '--query', `taskDefinition.containerDefinitions[?name=='${container}'] | [0].image`]).value;
     return image?.split(':').pop() ?? null;
 }
 
@@ -430,8 +430,8 @@ async function rehearse() {
             }
             const migrations = runningMigrations(DEV);
             if (migrations.length > 0) fail(`A migration task is running (${migrations.join(', ')}). Wait for the release to finish.`);
-            findings.apiTag = serviceTag(DEV, 'api');
-            findings.migrateTag = imageTag(DEV, 'mvgl-dev-migrate');
+            findings.apiTag = serviceTag(DEV, 'web', 'api');
+            findings.migrateTag = imageTag(DEV, 'mvgl-dev-migrate', 'migrate');
             note(`Dev's database: PostgreSQL ${live.version}. Its API runs ${findings.apiTag}, its migration task ${findings.migrateTag}.`);
             if (findings.apiTag !== findings.migrateTag) note('  The two differ, so the migration on the stand-in is not the one the API was migrated with.');
         });
@@ -586,20 +586,24 @@ async function dump() {
     // Nothing may write to dev after the dump, or it is lost: the API is the only writer, its background
     // work included, so it has to be stopped, by the owner, before this runs. Read without allowing a
     // failure: an answer that cannot be read is not an answer that the API has stopped.
-    const api = aws(DEV, ['ecs', 'describe-services', '--cluster', 'mvgl-dev', '--services', 'api', '--query',
-        '{service: services[0].{status: status, desired: desiredCount, running: runningCount, pending: pendingCount}, missing: failures[].reason}']).value;
-    if (api?.service) {
-        if (api.service.desired !== 0 || api.service.running !== 0 || api.service.pending !== 0) {
-            fail(`Dev's API is running (${api.service.running} of ${api.service.desired}), and anything it writes after the dump would be lost. Stop it first:\n`
-                + `  aws ecs update-service --profile ${DEV.profile} --cluster mvgl-dev --service api --desired-count 0`);
+    // By both of the names it has run under: `web`, beside the SSR server, and `api`, by itself, until dev is
+    // moved (ADR 0121). A dev still in the old shape has no `web`, which must not read as an API that is stopped.
+    const answer = aws(DEV, ['ecs', 'describe-services', '--cluster', 'mvgl-dev', '--services', 'web', 'api', '--query',
+        '{services: services[].{name: serviceName, desired: desiredCount, running: runningCount, pending: pendingCount}, missing: failures[?reason==`MISSING`].arn}']).value;
+    const known = (answer?.services ?? []).length + (answer?.missing ?? []).length;
+    if (known !== 2) {
+        fail(`ECS did not say of both names dev's API runs under whether it is there (${JSON.stringify(answer)}), so whether it is stopped is not known.`);
+    }
+    for (const service of answer.services) {
+        if (service.desired !== 0 || service.running !== 0 || service.pending !== 0) {
+            fail(`Dev's API is running (${service.name}, ${service.running} of ${service.desired}), and anything it writes after the dump would be lost. Stop it first:\n`
+                + `  aws ecs update-service --profile ${DEV.profile} --cluster mvgl-dev --service ${service.name} --desired-count 0`);
         }
-    } else if (!api?.missing?.includes('MISSING')) {
-        fail(`ECS said neither that dev's API service exists nor that it is missing (${JSON.stringify(api)}), so whether it is stopped is not known.`);
     }
     const migrations = runningMigrations(DEV);
     if (migrations.length > 0) fail(`A migration task is running (${migrations.join(', ')}). Wait for it.`);
     // What migrated the database last is the migration task's newest revision, whether a release or a resume ran it.
-    note(`Dev's database is at the migrations of ${imageTag(DEV, 'mvgl-dev-migrate')}, the tag its migration task last ran. `
+    note(`Dev's database is at the migrations of ${imageTag(DEV, 'mvgl-dev-migrate', 'migrate')}, the tag its migration task last ran. `
         + 'Production\'s newest tag must be the same.');
 
     const output = outputs(DEV, STACKS.out);

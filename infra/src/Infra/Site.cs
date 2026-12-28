@@ -51,7 +51,7 @@ public sealed record Site(string Env)
     /// </summary>
     public bool TrustsCrawlerNames => !IsProduction;
 
-    /// <summary>The Cloud Map private namespace the SSR server finds the API through.</summary>
+    /// <summary>The Cloud Map private namespace the SSR server found the API through before ADR 0121, which goes too.</summary>
     public string InternalDomain => $"{Prefix}.internal";
 
     /// <summary>The Parameter Store path the Data Protection key ring lives under (ADR 0043).</summary>
@@ -64,7 +64,7 @@ public sealed record Site(string Env)
     /// </summary>
     public string SignInParameterPath => $"/mvgl/{Env}/sign-in";
 
-    /// <summary>The ECS cluster both services run in.</summary>
+    /// <summary>The ECS cluster the service runs in.</summary>
     public string ClusterName => Prefix;
 
     /// <summary>The database instance's identifier, which is also what its metrics are named by.</summary>
@@ -79,9 +79,21 @@ public sealed record Site(string Env)
 
     public string DbSecretName => $"mvgl/{Env}/db";
 
+    /// <summary>
+    /// The Parameter Store path of IGDB's keys, two SecureString parameters set by hand, <c>client-id</c> and
+    /// <c>client-secret</c> (ADR 0121). Both have to be there before the application stack deploys.
+    /// </summary>
+    public string IgdbParameterPath => $"/mvgl/{Env}/igdb";
+
+    /// <summary>
+    /// The path of the pair of keys this environment's Turnstile widget has, <c>site-key</c> and
+    /// <c>secret-key</c>, the same way (ADR 0092, 0121).
+    /// </summary>
+    public string TurnstileParameterPath => $"/mvgl/{Env}/turnstile";
+
+    /// <summary>Where the two pairs were before ADR 0121, for dev until the old release's leftovers go.</summary>
     public string IgdbSecretName => $"mvgl/{Env}/igdb";
 
-    /// <summary>The pair of keys this environment's Turnstile widget has, set by hand (ADR 0092).</summary>
     public string TurnstileSecretName => $"mvgl/{Env}/turnstile";
 
     /// <summary>
@@ -92,13 +104,7 @@ public sealed record Site(string Env)
 
     public string LogGroup(string part) => $"/mvgl/{Env}/{part}";
 
-    /// <summary>
-    /// The header the distribution sends and the balancer's listener requires, and the secret its
-    /// value lives in. The managed prefix list proves only that a request came through <em>some</em>
-    /// distribution; this proves it was ours (ADR 0046).
-    /// </summary>
-    public string OriginVerifyHeader => "X-Origin-Verify";
-
+    /// <summary>The origin-verify header's secret, which goes with those two (ADR 0046, 0121).</summary>
     public string OriginVerifySecretName => $"mvgl/{Env}/origin-verify";
 
     /// <summary>

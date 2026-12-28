@@ -225,12 +225,12 @@ internal sealed class Alarms : Construct
     }
 
     /// <summary>
-    /// A task of either service that stopped without anybody asking: its essential container exited,
-    /// out of memory included, or it never started. An email for each, because with one task to a
-    /// service each is an outage of it until the replacement is up. A deploy and a park stop tasks
+    /// The site's task stopping without anybody asking: either of its containers exited, out of memory
+    /// included, or the task never started. An email for each, because there is
+    /// one task, and each is an outage of the site until the replacement is up. A deploy and a park stop tasks
     /// too, by the scheduler's hand, which should carry neither code; AWS does not say which code
-    /// each case gets, so the first deploy after this one is the check (ADR 0080). The tasks are
-    /// chosen by their task definitions' families, which this stack names, so the migration task's
+    /// each case gets, so the first deploy after this one is the check (ADR 0080). The task is
+    /// chosen by its task definition's family, which this stack names, so the migration task's
     /// exit is not one.
     /// </summary>
     private void TaskStopped(Stack stack, ITopic topic)
@@ -250,8 +250,7 @@ internal sealed class Alarms : Construct
                     ["lastStatus"] = new[] { "STOPPED" },
                     ["taskDefinitionArn"] = new object[]
                     {
-                        new Dictionary<string, object> { ["prefix"] = $"{definitions}-api:" },
-                        new Dictionary<string, object> { ["prefix"] = $"{definitions}-ssr:" },
+                        new Dictionary<string, object> { ["prefix"] = $"{definitions}-{AppStack.ServiceName}:" },
                     },
                     ["$or"] = new object[]
                     {

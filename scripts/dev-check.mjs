@@ -5,8 +5,7 @@
  * The walkthrough's Phase 11 list as a program, to run after any change to the stacks and after
  * every resume (ADR 0044, 0046). Everything is asked of the site the way a browser would ask it -
  * https://<env>.myvideogamelist.net, or the domain itself for production - so a pass means the whole
- * chain answered: CloudFront, the viewer-request function, the balancer's prefix-list rule and
- * origin-verify rule, and the two processes.
+ * chain answered: CloudFront, the viewer-request function, the balancer, and the two processes.
  *
  *   node scripts/dev-check.mjs [--env dev] [--game <igdb id>] [--alb <balancer dns name>] [--limiter]
  *                              [--profile mvgl-dev]
@@ -377,7 +376,8 @@ async function theDoor(door) {
     }
 
     if (ALB) {
-        // Only a timeout or a refused connection means the security group did its job. Any other
+        // Only a timeout or a refused connection means it cannot be reached: its name is public and its
+        // addresses are private ones (ADR 0121). Any other
         // error - a certificate name mismatch, say, since the balancer's certificate is for the
         // site and not for its own name - means TCP and TLS both completed, which is the opposite.
         try {
@@ -431,20 +431,19 @@ async function deployedCommit(signedIn) {
     report(ssr === api, 'the SSR server and the API were built from one commit', ssr === api ? ssr.slice(0, 12) : `${ssr.slice(0, 12)} and ${api.slice(0, 12)}`);
 
     if (!signedIn) {
-        skip('that the commit answering is the one deployed', `the ${PROFILE} profile is not signed in, and ECS says which tag each service runs`);
+        skip('that the commit answering is the one deployed', `the ${PROFILE} profile is not signed in, and ECS says which tags the service runs`);
         return;
     }
-    const definitions = aws(['ecs', 'describe-services', '--cluster', CLUSTER, '--services', 'api', 'ssr',
-        '--query', 'services[].[serviceName,taskDefinition]']) ?? [];
-    for (const [service, definition] of definitions) {
-        const image = aws(['ecs', 'describe-task-definition', '--task-definition', definition,
-            '--query', 'taskDefinition.containerDefinitions[0].image']);
-        const tag = typeof image === 'string' ? image.split(':').at(-1) : null;
-        const answered = service === 'api' ? api : ssr;
-        report(tag !== null && answered.startsWith(tag), `the ${service} service runs the image tagged with the commit it answers`,
-            `${tag ?? 'no image'}; ${service === 'api' ? '/api/version' : '/version'} says ${answered.slice(0, 12)}`);
+    // One service, whose task runs both processes, each in the container named for it (ADR 0121).
+    const definition = aws(['ecs', 'describe-services', '--cluster', CLUSTER, '--services', 'web',
+        '--query', 'services[0].taskDefinition']);
+    const images = definition === null ? null : aws(['ecs', 'describe-task-definition', '--task-definition', definition,
+        '--query', 'taskDefinition.containerDefinitions[].[name,image]']);
+    for (const [container, path, answered] of [['api', '/api/version', api], ['ssr', '/version', ssr]]) {
+        const tag = images?.find(([name]) => name === container)?.[1].split(':').at(-1) ?? null;
+        report(tag !== null && answered.startsWith(tag), `the ${container} container runs the image tagged with the commit it answers`,
+            `${tag ?? 'no image'}; ${path} says ${answered.slice(0, 12)}`);
     }
-    if (definitions.length !== 2) report(false, 'ECS names a task definition for both services', `${definitions.length} found in ${CLUSTER}`);
 }
 
 async function crawlers() {

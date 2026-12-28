@@ -40,10 +40,14 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
     Email__OutboxPath=/tmp/outbox
 RUN dotnet tool install --global dotnet-ef --version "10.0.*"
 ENV PATH="$PATH:/root/.dotnet/tools"
+# The bundle is a program of its own for one kind of processor, where the rest of the application runs on
+# any. So it is built for the one this image is being built on: ARM where it is deployed (ADR 0121), and
+# whatever a developer's machine is. Asked of the image rather than read from TARGETARCH, which only
+# BuildKit sets.
 RUN dotnet ef migrations bundle \
     --project MyVideoGameList.Server \
     --configuration Release \
-    --target-runtime linux-x64 \
+    --target-runtime "linux-$(dpkg --print-architecture | sed 's/^amd64$/x64/')" \
     --output /app/efbundle
 
 # The default tag, not Alpine or chiseled: those ship without ICU and run only in

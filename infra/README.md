@@ -8,14 +8,14 @@ The stacks, split by lifetime, named `Mvgl-<env>-<part>`:
 | Stack | Lifetime | Holds |
 |---|---|---|
 | `Dns` | permanent | the environment's public hosted zone |
-| `Data` | long-lived | VPC, security groups, RDS, secrets (IGDB's and Turnstile's set by hand), ECR, the cluster, the regional certificate, the GitHub deploy role, the basic-auth store, the origin-verify secret |
+| `Data` | long-lived | VPC, security groups, RDS and its secret, ECR, the cluster, the regional certificate, the GitHub deploy role, the basic-auth store |
 | `Costs` | long-lived | Cost Anomaly Detection: a monitor of the account's spending per service, and a daily email of what it finds (ADR 0111) |
 | `EdgeCert` | long-lived, `us-east-1` | the certificate CloudFront uses |
 | `Alerts` | long-lived | the topic the alarms send to, and the owner's email subscription to it (ADR 0080) |
 | `EdgeAlerts` | long-lived, `us-east-1` | the same again, for the edge's alarms, which CloudFront's Region obliges to live there (ADR 0110) |
 | `Migrate` | each release | the task that runs the migration bundle |
 | `Waf` | disposable, `us-east-1` | the web ACL on the distribution, its rate rule, the challenge on game pages and who it lets by, and the log of what it refuses (ADR 0098, 0119, 0120) |
-| `App` | disposable | the balancer, both services, the distribution in front of the balancer, the DNS alias, the alarms |
+| `App` | disposable | the balancer, the service whose one task runs both processes (ADR 0121), the distribution in front of the balancer, the DNS alias, the alarms |
 | `EdgeAlarms` | disposable, `us-east-1` | the alarms on the distribution and its viewer-request function (ADR 0110) |
 
 Context: `env` (required) and `imageTag` (the git SHA; without it `Migrate` and `App` synthesise
@@ -36,8 +36,8 @@ installed (#339). A `cdk` installed globally is whatever version it was when ins
 
 The long-lived stacks are deployed from a developer machine; the pipeline deploys `Migrate` and
 `App` only, as the deploy role the `Data` stack creates, and `scripts/dev-env.mjs` makes and destroys
-`Waf` and `EdgeAlarms` around `App`. The balancer admits CloudFront's
-origin-facing prefix list and nothing else, so there is no way to reach the environment except
+`Waf` and `EdgeAlarms` around `App`. The balancer has no public address, and CloudFront reaches it over a
+private connection (ADR 0121), so there is no way to reach the environment except
 through the distribution, and no parameter that would open one.
 
 ## Production
@@ -92,8 +92,9 @@ In this order, and any time before the day:
    accepts that; if it did not, this is where it would fail, with the holding page untouched
    (ADR 0103 §3).
 
-2. What is set by hand, each as dev's was: IGDB's pair in `mvgl/prod/igdb`, a widget's pair in
-   `mvgl/prod/turnstile` ([Turnstile, for sign-up](#turnstile-for-sign-up)), the basic-auth pair in the
+2. What is set by hand, each as dev's was: IGDB's pair under `/mvgl/prod/igdb`
+   ([IGDB's keys](#igdbs-keys)), a widget's pair under
+   `/mvgl/prod/turnstile` ([Turnstile, for sign-up](#turnstile-for-sign-up)), the basic-auth pair in the
    `mvgl-prod-basic-auth` store ([The edge](#the-edge)), and `/mvgl/prod/admin-account-id` holding
    dev's admin's account id, which the move carries over unchanged, rather than `none`
    ([Who the admin is](#who-the-admin-is), ADR 0109). Google's and Discord's pairs under `/mvgl/prod/sign-in` are
@@ -241,12 +242,12 @@ Both profiles signed in, from the repository root.
    ```
 
    ```bash
-   aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service api --desired-count 0
-   aws ecs wait services-stable --profile mvgl-dev --cluster mvgl-dev --services api
+   aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service web --desired-count 0
+   aws ecs wait services-stable --profile mvgl-dev --cluster mvgl-dev --services web
    ```
 
-   From here every page of dev's that needs the API answers the site's error page, "502 Bad Gateway", and
-   nothing a member does there is saved.
+   The API shares its task with the SSR server (ADR 0121), so from here dev is away whole: a page the edge has
+   not kept is the balancer's "503 Service Temporarily Unavailable", and nothing a member does there is saved.
 3. **The dump.** It refuses while the API runs, and fails if the counts moved while it ran:
 
    ```bash
@@ -296,7 +297,7 @@ Both profiles signed in, from the repository root.
   then the API back and the gate on, and the members told:
 
   ```bash
-  aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service api --desired-count 1
+  aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service web --desired-count 1
   ```
 
   ```bash
@@ -423,45 +424,84 @@ aws cloudwatch describe-alarms --profile mvgl-prod --region eu-central-1 --alarm
 ## Turnstile, for sign-up
 
 Sign-up asks Cloudflare's Turnstile whether a person sent it (ADR 0092). Each environment has a widget of
-its own, and its pair of keys lives in the secret `mvgl/<env>/turnstile`, which the `Data` stack makes with a
-placeholder and the `App` stack hands to the API as `Turnstile__SiteKey` and `Turnstile__SecretKey`. The API
-reads the placeholder as no keys at all: until the pair is set, `GET /api/auth/turnstile` and every sign-up
-answer 503, with an error in the API's log, and the sign-up form says signing up is not available.
+its own, and its pair of keys is two SecureString parameters, `/mvgl/<env>/turnstile/site-key` and
+`/mvgl/<env>/turnstile/secret-key`, which the `App` stack hands to the API as `Turnstile__SiteKey` and
+`Turnstile__SecretKey` (ADR 0121). A site key of `set-me` is read as no keys at all: `GET /api/auth/turnstile` and
+every sign-up then answer 503, with an error in the API's log, and the sign-up form says signing up is not
+available.
 
-**Once per environment, before the first release that names the secret**, from `infra/` with the
-environment's profile signed in:
+**Once per environment, before its first `App` deploy**, with the environment's profile signed in:
 
 1. **In Cloudflare's dashboard**, under Turnstile, add a widget: named for the site and the environment,
    with the environment's host (`dev.myvideogamelist.net`) and the mode **Managed**. It shows a site key
    and a secret key.
-2. **Deploy the `Data` stack.** Its diff is one new secret and its output, and nothing else:
+2. **Set the pair:**
 
    ```bash
-   cdk diff Mvgl-dev-Data --exclusively --profile mvgl-dev -c env=dev
+   aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/turnstile/site-key --type SecureString --value "<site key>"
    ```
 
    ```bash
-   cdk deploy Mvgl-dev-Data --exclusively --profile mvgl-dev -c env=dev
+   aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/turnstile/secret-key --type SecureString --value "<secret key>"
    ```
 
-3. **Set the pair**, in the console (Secrets Manager, `eu-central-1`, `mvgl/dev/turnstile`, "Retrieve
-   secret value", then "Edit", one value for `SiteKey` and one for `SecretKey`), or from Git Bash:
-
-   ```bash
-   aws secretsmanager put-secret-value --profile mvgl-dev --region eu-central-1 --secret-id mvgl/dev/turnstile --secret-string '{"SiteKey":"<site key>","SecretKey":"<secret key>"}'
-   ```
-
-- **`Data` goes before the release.** The `App` stack reads the secret through the `Data` stack's new
-  output, so a release before the deploy fails, and the revision before it keeps serving.
+- **Both before `App`.** The stack asks for each by name and does not deploy where one is missing, saying which,
+  and the revision before it keeps serving.
 - **A task reads the pair when it starts.** A pair changed later reaches the API with the next release, or
-  at once with `aws ecs update-service --cluster mvgl-dev --service api --force-new-deployment`.
+  at once with `aws ecs update-service --cluster mvgl-dev --service web --force-new-deployment`.
 - **Never one of Cloudflare's test keys.** A deployment given a test secret refuses to start, because it
   passes whoever asks.
-- **Production** does the same with `-c env=prod` once #98 builds its `Data` stack, with a widget of its own
-  for `myvideogamelist.net`.
+- **Production** does the same with its own profile and names, and a widget of its own for `myvideogamelist.net`.
 
 **Proving it**: the sign-up form draws the widget, and `GET /api/auth/turnstile` answers the site key. A 503
-there is the placeholder still in the secret, or a task started before the pair was set.
+there is the placeholder still in the parameter, or a task started before the pair was set.
+
+## IGDB's keys
+
+The client id and secret of the Twitch application the API asks IGDB as (ADR 0005) are two SecureString
+parameters, which the `App` stack hands to the API as `Igdb__ClientId` and `Igdb__ClientSecret`, and does not
+deploy without (ADR 0121). A task reads them as it starts.
+
+```bash
+aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/igdb/client-id --type SecureString --value "<client id>"
+```
+
+```bash
+aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/igdb/client-secret --type SecureString --value "<client secret>"
+```
+
+## Moving dev to one task
+
+Once, for dev, which was deployed in the shape before ADR 0121. Production never was. **Dev is away for several
+minutes in step 3**, so choose the time and tell the testers. With the `mvgl-dev` profile signed in, in bash:
+
+1. **Copy the four keys** from the secrets to the parameters. Nothing is printed, and the secrets stay:
+
+   ```bash
+   copy() { aws ssm put-parameter --profile mvgl-dev --type SecureString --name "/mvgl/dev/$3" --value "$(aws secretsmanager get-secret-value --profile mvgl-dev --secret-id "mvgl/dev/$1" --query SecretString --output text | jq -er ".$2")"; }
+   copy igdb ClientId igdb/client-id && copy igdb ClientSecret igdb/client-secret && copy turnstile SiteKey turnstile/site-key && copy turnstile SecretKey turnstile/secret-key
+   ```
+
+2. **Deploy `Data`**, from `infra/`. Its diff adds two subnets with their route tables, one ingress rule and two
+   outputs, may update CDK's own two helper functions, and **changes nothing of the database and removes nothing**.
+   If it says otherwise, stop:
+
+   ```bash
+   npx cdk diff Mvgl-dev-Data --exclusively --profile mvgl-dev -c env=dev
+   ```
+
+   ```bash
+   npx cdk deploy Mvgl-dev-Data --exclusively --profile mvgl-dev -c env=dev
+   ```
+
+3. **Run Deploy dev.** It builds the first ARM images and moves `App`: a new balancer, the private connection to it,
+   which AWS says can take up to fifteen minutes to make, then the distribution, then the task, and last the old
+   balancer and services go. A task that does not start sends the stack back to the old shape by itself.
+4. **`node scripts/dev-check.mjs`**, and a page or two in a browser.
+
+What dev keeps from the old shape, about $1.70 a month of it, is `KeepWhatTheOldReleaseReads` in `DataStack.cs`,
+with the public `alb` subnets and the namespace, and is removed in a change of its own after a few quiet days. The
+`alb` subnets have to stay: they are first in the list, and taking them out moves every address after them.
 
 ## Signing in with Google and Discord
 
@@ -503,7 +543,7 @@ aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/sign-in/discord/client
 Then restart the API, which replaces its task by the service's usual rolling deployment:
 
 ```bash
-aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service api --force-new-deployment
+aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service web --force-new-deployment
 ```
 
 - **Before or after the release that reads them**, either way. The release that first names the path is an
@@ -540,7 +580,7 @@ starts, builds both images and pushes them tagged with that commit, and then sto
 rather than the commit it was dispatched at, a run that waited behind another, or a re-run of an old
 one, deploys master's newest and never an older commit; and one whose workflow file is no longer
 master's stops before it builds, since it would run old steps against new code. Awake, it deploys `Migrate`, runs the migration task and fails the
-release on a non-zero exit, deploys `App`, waits for both services, invalidates the distribution
+release on a non-zero exit, deploys `App`, waits for the service, invalidates the distribution
 and waits for that too, then checks target health and the site through the distribution: a 401
 without the basic-auth pair, and with it `/readyz` and `/` answering 200; or, where the stack's
 `BasicAuth` output is `off`, all three answering 200 with no pair (ADR 0101). Last, `/version` and
@@ -619,7 +659,7 @@ aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/admin-account-id --typ
 ```
 
 ```bash
-aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service api --force-new-deployment
+aws ecs update-service --profile mvgl-dev --cluster mvgl-dev --service web --force-new-deployment
 ```
 
 ## The edge
@@ -652,17 +692,9 @@ CloudFront section, and `Edge.cs` says it again beside each one. Three things ar
   in the store. Putting the door back is that line, a merge and a run of Deploy dev. `park` takes the
   site away sooner than that.
 
-- **The balancer answers only our distribution** (ADR 0046). The prefix list proves that a request
-  came through *some* distribution; the `X-Origin-Verify` header, whose value is the
-  `mvgl/<env>/origin-verify` secret, proves it came through ours, and the listener's default action
-  is a 403. The value reaches the distribution and the listener as a Secrets Manager dynamic
-  reference, so it is in no template and in no output. **Rotating it is not a redeploy**:
-  CloudFormation generates the value once, on creation, and re-resolves a dynamic reference only
-  for a resource whose template changed, so deploying `Data` and `App` again with nothing changed
-  rotates nothing and renames nothing. The procedure is a new value written with `aws secretsmanager
-  put-secret-value`, then an `App` deploy with a change that touches the origin's custom header and
-  the listener's rules, which nothing here provides yet (#109). Until it does, the value lives as
-  long as the secret.
+- **The balancer answers only our distribution**, because nothing else can reach it: it has no public address, and
+  CloudFront's private connection to it, the VPC origin, can be named only by a distribution of this account (ADR
+  0121). The header that proved it while the balancer was public is gone (ADR 0046).
 
 - **The first deploy of this phase has an order**, because every cross-stack reference is resolved
   when the consuming stack deploys: `EdgeCert` in `us-east-1` (its certificate output is new),
@@ -906,10 +938,10 @@ aws cloudwatch set-alarm-state --profile mvgl-dev --alarm-name mvgl-dev-5xx-rate
 ```
 
 The rule's path from ECS to the inbox: a stop whose reason begins `Alarm test` is the one stop by
-hand it matches. The API is away for the minute its replacement takes.
+hand it matches. The site is away for the few minutes its replacement takes.
 
 ```bash
-aws ecs list-tasks --profile mvgl-dev --cluster mvgl-dev --service-name api --query "taskArns[0]" --output text
+aws ecs list-tasks --profile mvgl-dev --cluster mvgl-dev --service-name web --query "taskArns[0]" --output text
 ```
 
 ```bash
@@ -1110,19 +1142,19 @@ table names and counts.
 
 ## Parking and resuming
 
-The balancer, not the containers, is what an idle environment pays for, so the lever that matters
+The balancer is most of what an idle environment pays for, so the lever that matters
 is destroying the `App` stack; stopping the database afterwards reaches the idle floor
 (ADR 0044). `node scripts/dev-env.mjs park` does both in that order, the edge's alarms first,
 then destroys the web ACL's stack, and gates the pipeline off; `resume` starts the database,
 migrates it at the newest pushed tag, deploys the web ACL's stack, then `App` at that tag and the
 edge's alarms on its distribution, checks the site through the distribution and gates it back on; `status` says which cost row the
 environment is on. Run Deploy dev first: parked, it builds master's images and stops, which makes
-master's head the newest tag `resume` finds. The migrations are `resume`'s because that run skips
+master's head the newest tag `resume` finds, and an image pushed before ADR 0121 does not start at all. The migrations are `resume`'s because that run skips
 them along with the deploy: the newest tag can need migrations the database never had, and a failed
 one stops the resume before anything is deployed. Run them
 from the repository root with the `mvgl-dev` profile signed in. The `App` stack includes the
-distribution, so a park and a resume each take several minutes longer than the services alone
-would; a resume creates a new distribution with a new id, and nothing is cached across one.
+distribution and its private connection to the balancer, so a park and a resume each take many minutes longer
+than the service alone would; a resume creates a new distribution with a new id, and nothing is cached across one.
 `resume` proves the door is on - a 401 without credentials - and, with `MVGL_DEV_BASIC_AUTH` set
 to the pair as `user:password`, that `/healthz` answers through it. Of a stack deployed open it
 proves `/healthz` answers with no pair, and `status` says which the stack is. Wherever it asks
@@ -1139,7 +1171,7 @@ route's `Cache-Control`, where the cache hits and where it never may, that a 404
 that the write guard survives the edge. `--alb <dns name>` adds the check that the balancer does
 not answer directly. With the `mvgl-dev` profile signed in it first asks AWS whether the web ACL is
 on the distribution with the rules it should hold, and last whether the run itself stayed under half the
-rate rule's limit; it sends 47 requests the rule counts with the pair, and 46 of an open site.
+rate rule's limit; it sends 48 requests the rule counts with the pair, and 47 of an open site.
 
 ## Things that will bite you
 
@@ -1194,7 +1226,7 @@ rate rule's limit; it sends 47 requests the rule counts with the pair, and 46 of
   alarm at OK through an outage. `IgdbCallLogTests` reads `Alarms.cs` and fails on the rename.
 
 - **Every ingress rule on the balancer is owned by `DataStack`, and the listener is
-  `Open = false`.** CDK otherwise "opens" an internet-facing balancer by writing `0.0.0.0/0`
+  `Open = false`.** CDK otherwise "opens" a balancer by writing
   ingress for the listener port into its security group - which is the data stack's, so a synth
   that includes the application stack would silently undo the CloudFront-only rule the data stack
   holds, and the next `Data` deploy would apply it. Read the balancer group's inline
