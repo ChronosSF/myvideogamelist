@@ -150,8 +150,11 @@ without, and a 500, a 401 and a refused connection wrote the same warnings and e
   401 of a rotated credential, which 0080's line still names as `failed` with its status.
 - The client factory has no line above `Information`, a failed call's included. So **whatever makes a call
   logs its own failure**, which was checked for each of the three clients: IGDB's through 0080's line and
-  the exception handlers of 0034, Steam's as a warning in `SteamNewsService`, and Turnstile's through the
-  same handlers. A client added later owes the same.
+  the exception handlers of 0034, Turnstile's through the same handlers, and Steam's in `SteamNewsService`, as
+  a warning, but for a 403 or a 404. Those are routine for a retired or region-locked game, seven in two
+  thousand calls over two days of dev's log, and are also what Steam refusing us altogether would look like: an
+  empty feed on every page. So each is a line at `Information`, with its status and AppID, where it used to be at
+  `Debug`, which a deployed log drops. A client added later owes the same.
 
 Development is held to it as well, since a call's own line says enough there; to see each request, run with
 `Logging__LogLevel__System.Net.Http.HttpClient=Information`.
