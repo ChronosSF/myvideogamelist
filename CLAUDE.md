@@ -541,7 +541,10 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   left is a 499.** IGDB calls go through a resilience pipeline — retry outermost, then the breaker,
   then the four-a-second limiter, then a per-attempt timeout, with a total timeout over all of it.
   That order is load-bearing: with the limiter outside the retry it would pace *operations*, and
-  three attempts would share one permit. Every error body is a `ProblemDetails` with a `traceId`,
+  three attempts would share one permit. **Game pages have about half of the four a second between them**, so that
+  a crawl of them leaves the rest to everything else: a page takes a turn in `GamePageShare` before its first
+  call, so a new IGDB call that a game page makes is added to `CallsPerPage`. Never move that onto the HTTP
+  client: the breaker counts a refusal as a success, and a crawl would hold it closed through an outage. Every error body is a `ProblemDetails` with a `traceId`,
   which means writing it through `IProblemDetailsService` and never by hand; the exception itself is
   included in Development only. That `traceId` is the request's W3C trace id, so it is the id the page
   that made the call names (see "One id names a request" below). `/readyz` still answers 200 while IGDB is down, deliberately. See

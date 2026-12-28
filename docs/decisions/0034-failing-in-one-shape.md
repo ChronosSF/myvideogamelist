@@ -2,7 +2,8 @@
 
 **Status:** Implemented. §5's `traceId` is the request's W3C trace id since
 [0059](0059-a-request-is-known-by-its-trace-and-a-build-by-its-commit.md), the same id the page that made
-the call names, rather than ASP.NET's request identifier.
+the call names, rather than ASP.NET's request identifier. §6, the game pages' share of the limiter, was added
+on 2026-12-28.
 
 ## Context
 
@@ -110,6 +111,55 @@ customisation only reaches responses written through the service.
 The client already read `title` and `detail` on the game page; `AuthProvider` learned to, so the
 one place where the fallback would be actively misleading — a rate-limited login reading as
 "Login failed" — says what actually happened.
+
+### 6. Game pages may spend about half of the budget between them
+
+Added on 2026-12-28, after a crawl of dev that asked for hundreds of games a minute nobody had looked at. Each
+cost three calls, so game pages filled the queue everybody shares, and the home page, a search and a member's
+releases waited sixteen seconds behind them or were refused.
+[0119](0119-a-game-page-is-given-to-a-browser-that-answers-a-challenge-on-dev-alone.md) stops that crawl at the
+edge. This is for the one that gets past it, and for a launch day.
+
+**A page takes its turn before its first call** (`GamePageShare`): one every two and a half seconds, six at once
+after a quiet spell, which is somebody opening several games in tabs, and four waiting. Past that it is a 503.
+A page let in is not held up again, so it comes out whole.
+
+**A page is reckoned at five calls**: the game, its completion times, its related games, and the two its news
+takes, which a browser asks for once the page runs. A crawler that gets past the challenge runs one. **The news is
+reckoned and never refused**: a page the edge has kept asks for it too, and a refusal is answered as a game with
+no news, so the panel would vanish from pages that cost nothing.
+
+**Counted in pages, and not by a limiter on the client**, where this was at first. Review found what that does,
+and a test that failed on it holds each:
+
+- **It kept the circuit closed through an outage.** The breaker takes an outcome it does not handle for a
+  success, and a refusal is one, so a crawl's refusals outnumbered IGDB's failures and everybody else waited
+  each failure out.
+- **It charged a page again** for every retry, and for the token the first page after a deploy asks for.
+
+**Everybody who opens one game at once shares one read of it** (`SharedReads`), and so one turn. A link posted
+where many people see it would otherwise spend the share on a single game and refuse the rest of them. The read
+is not the first reader's, so it goes on when they leave, and is given up when the last one does.
+
+Measured against a stand-in for IGDB: five uncached game pages a second for twenty-five seconds, and a new search
+every second beside them.
+
+| | Before | With the share |
+|---|---|---|
+| Searches refused | 14 of 25 | none |
+| The slowest search | 15.8 s | 2.1 s |
+| Game pages answered, and whole | 104, and 33 | 20, and 20 |
+| One uncached page on a quiet site | 0.56 s | 0.57 s |
+
+The slowest search is one behind the six pages let in as the crawl begins; the median was 0.16 s.
+
+**A member is held to it as well.** The API cannot tell one's visit to a game page from a crawler's, so in a crawl
+that reaches the server an uncached game page is mostly a 503, "busy", for everybody, and more than ten uncached
+games opened at the same moment are partly refused on a quiet day too. A page the edge or the API already holds is
+not, nor is anything else on the site.
+
+**A refusal is logged without its stack.** It is the same ten kilobytes every time, and a crawl is now refused by
+the thousand, at $0.63 a gigabyte.
 
 ## Consequences
 

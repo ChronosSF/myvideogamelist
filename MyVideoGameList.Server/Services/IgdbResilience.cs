@@ -26,7 +26,7 @@ public static class IgdbResilience
     /// second instance doubles what IGDB sees; the shared limit belongs with the distributed
     /// cache, which is what stops the instances duplicating each other's work in the first place.
     /// </summary>
-    private const int RequestsPerSecond = 4;
+    internal const int RequestsPerSecond = 4;
 
     /// <summary>
     /// The order below is the whole design, and the obvious arrangement is wrong.
