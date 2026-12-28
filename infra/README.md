@@ -771,8 +771,8 @@ rule cannot see, and each page costs three IGDB calls. Why, and what it does not
 by, and how AWS knows them, is ADR 0120.
 
 - **Let by:** Google's, Bing's, Apple's and DuckDuckGo's crawlers and Search Console's own fetch, from an address
-  AWS has verified; the link previews AWS can verify, Facebook's, X's and Telegram's among them; and Discord's,
-  which it cannot, by name, thirty pages in five minutes from everywhere together.
+  AWS has verified; Facebook's, X's, LinkedIn's and Telegram's link previews, the same way; and Discord's, which it
+  cannot verify, by name, thirty pages in five minutes from everywhere together.
 - **On dev a search engine's name is still enough**, while the verification is on trial
   (`Site.TrustsCrawlerNames`). Production goes by the address from its first deploy.
 - **Moves inside the site, the API and every other page are outside it.** So is the `.data` of a game page, which

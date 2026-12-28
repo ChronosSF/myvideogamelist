@@ -116,6 +116,14 @@ public sealed class WafStack : Stack
     public static readonly string[] SearchEngines = ["googlebot", "bingbot", "applebot", "duckduckbot", "google_inspection_tool"];
 
     /// <summary>
+    /// The link previews the challenge lets by once Bot Control has verified them, by the names it labels them
+    /// with: Facebook's, X's, LinkedIn's and Telegram's, each of which fetches a page when somebody posts a link
+    /// to it. Names here too, because Bot Control's <c>social_media</c> category also holds Pinterest's crawler,
+    /// which walks sites to index them.
+    /// </summary>
+    public static readonly string[] LinkPreviews = ["facebook", "twitter", "linkedin", "telegram"];
+
+    /// <summary>
     /// How many requests for game pages, from everywhere together, may call themselves Discord's preview in
     /// <see cref="WindowSeconds"/>. AWS WAF knows its name and cannot verify it, so past this it is challenged
     /// as anything else is. Discord fetches a link once for everybody who sees it, and thirty pages are ninety
@@ -353,7 +361,7 @@ public sealed class WafStack : Stack
         Name = UnverifiedCrawlersRuleName,
         Priority = 2,
         Action = new CfnWebACL.RuleActionProperty { Count = new CfnWebACL.CountActionProperty() },
-        Statement = All(AGamePage(), NamedAsASearchCrawler(), Not(AVerifiedSearchEngine())),
+        Statement = All(AGamePage(), NamedAsASearchCrawler(), Not(Verified(SearchEngines))),
         VisibilityConfig = Visibility(UnverifiedCrawlersRuleName),
     };
 
@@ -393,9 +401,7 @@ public sealed class WafStack : Stack
     /// </remarks>
     private static CfnWebACL.RuleProperty ChallengeRule(Site site)
     {
-        // Facebook, X, Telegram, LinkedIn and their like, whose addresses Bot Control checks.
-        var preview = All(Labelled("verified"), Labelled("category:social_media"));
-        CfnWebACL.StatementProperty[] letBy = [AVerifiedSearchEngine(), preview, Labelled("name:discordbot")];
+        CfnWebACL.StatementProperty[] letBy = [Verified(SearchEngines), Verified(LinkPreviews), Labelled("name:discordbot")];
         return new CfnWebACL.RuleProperty
         {
             Name = ChallengeRuleName,
@@ -435,9 +441,9 @@ public sealed class WafStack : Stack
         },
     };
 
-    /// <summary>One of <see cref="SearchEngines"/>, whose address Bot Control has checked against its owner's.</summary>
-    private static CfnWebACL.StatementProperty AVerifiedSearchEngine() =>
-        All(Labelled("verified"), Any([.. SearchEngines.Select(engine => Labelled($"name:{engine}"))]));
+    /// <summary>One of <paramref name="names"/>, whose address Bot Control has checked against its owner's.</summary>
+    private static CfnWebACL.StatementProperty Verified(string[] names) =>
+        All(Labelled("verified"), Any([.. names.Select(name => Labelled($"name:{name}"))]));
 
     /// <summary>A request Bot Control gave a label, which only a rule after it can read.</summary>
     private static CfnWebACL.StatementProperty Labelled(string label) => new()

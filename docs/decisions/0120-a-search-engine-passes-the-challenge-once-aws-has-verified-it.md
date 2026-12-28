@@ -18,10 +18,10 @@ on production too, and supersedes its §4, which kept it on dev. Part of
     (`bot:category:search_engine`), and `bot:verified` when, for example, its address is in the ranges the bot's
     owner publishes. A request that claims a name and fails is labelled `bot:unverified`.
   - Its rules leave a verified bot alone, except those for AI, and add its labels all the same.
-  - Googlebot, bingbot, Applebot and DuckDuckBot are verified, and so are Facebook's, X's, LinkedIn's,
-    Pinterest's and Telegram's previews. **Discord's is known and not verified**, nor are Slack's, WhatsApp's or
-    Reddit's.
-  - The `search_engine` category is wide. PetalBot, Sogou and DataForSEO's crawler are verified members of it.
+  - Googlebot, bingbot, Applebot and DuckDuckBot are verified, and so are Facebook's, X's, LinkedIn's and
+    Telegram's previews. **Discord's is known and not verified**, nor are Slack's, WhatsApp's or Reddit's.
+  - The categories are wide. PetalBot, Sogou and DataForSEO's crawler are verified members of `search_engine`,
+    and Pinterest's of `social_media`: by its own account a web crawler, which indexes the sites it visits.
   - $10 a month for the ACL until 31 January 2027, the first ten million requests included, and nothing from
     1 February, when AWS folds it into the $0.60 a million every request costs.
 - **The community is on Discord**, and a link to a game page posted there had no preview on dev since the
@@ -50,16 +50,19 @@ production is opened, because dev is parked once it is.
 
 ### 3. Previews: the verified ones pass, and Discord's by name, thirty in five minutes
 
-A preview AWS can verify passes, by the `social_media` category: those are fetched when somebody posts a link.
-Discord's cannot be, so its name alone lets it by, and `discord-previews` bounds what that is worth: past thirty
+Facebook's, X's, LinkedIn's and Telegram's previews pass once verified, by name as a search engine does
+(`LinkPreviews`): each fetches a page when somebody posts a link to it. Not by the `social_media` category, which
+this was written with at first: review found that it would let Pinterest's crawler walk every game with nothing but
+the rate rule to bound it. TikTok's is in that category too and is left out, since nothing of TikTok's says what
+it fetches or when. Discord's cannot be verified, so its name alone lets it by, and `discord-previews` bounds what that is worth: past thirty
 requests in five minutes, from every address together, it is challenged like anything else. Thirty pages are ninety
 IGDB calls of the 1,200 that five minutes allow, so a crawl that takes Discord's name gets little and costs the
 site less than a tenth of its budget. Slack's, WhatsApp's and Reddit's links have no preview of a game page.
 
 ### 4. The privacy page stops calling it the trial's
 
-The cookie is set on production too, so the sentence that names `aws-waf-token` no longer begins "During the
-trial".
+The cookie is set on production too, so neither the sentence that names `aws-waf-token` nor the short version at
+the top of the page says "during the trial" any more, and neither goes when the trial does.
 
 ### Considered and not taken
 

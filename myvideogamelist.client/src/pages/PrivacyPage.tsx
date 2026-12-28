@@ -47,13 +47,13 @@ export function meta({ loaderData }: Route.MetaArgs) {
  * 0074), the look's copy in the browser (ADR 0082), the image hosts in `IMAGE_SOURCES` (ADR 0056), the
  * trailer loaded on request (`TrailerPlayer`), the two emails and what a bounce does (ADR 0088 to 0091),
  * the sign-up check (ADR 0092), signing in with Google or Discord and their two short-lived cookies (ADR 0113,
- * 0114), the check before a game page and its cookie (ADR 0119), reports
+ * 0114), the check before a game page and its cookie (ADR 0119, 0120), reports
  * and what an admin may withdraw (ADR 0076), the community floors
  * (ADR 0094), a profile private by default (ADR 0025), and the log groups' and backups' retention in
  * `infra/`.
  *
  * *If you joined during the trial* is the trial's promise, and goes once its accounts have moved. The check
- * before a game page is the trial site's alone, so what this page says of it goes when the trial does.
+ * before a game page is not the trial's: every deployed site has it, so what this page says of it stays.
  */
 export default function PrivacyPage() {
     return (
@@ -73,8 +73,7 @@ export default function PrivacyPage() {
                         <li>Your profile and your reviews are private until you make them public.</li>
                         <li>You can download everything you have entered, or delete your account, at any time.</li>
                         <li>
-                            Our cookies only keep you signed in and, during the trial, tell your browser from an
-                            automated program.
+                            Our cookies only keep you signed in and tell your browser from an automated program.
                         </li>
                         <li>Questions about your data go to {CONTACT}.</li>
                     </ul>
