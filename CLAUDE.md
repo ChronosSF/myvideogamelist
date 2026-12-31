@@ -146,8 +146,9 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   engine is let by, because the 202 carries neither the page nor its `noindex`: **on its address, which Bot
   Control verifies, never on its name**, except on dev while that is on trial (`Site.TrustsCrawlerNames`).
   Discord's preview cannot be verified, so it passes by name, thirty pages in five minutes from everywhere
-  together. Bot Control's own rules refuse nobody: the group is counted, for its labels. See
-  `docs/decisions/0120-*`.
+  together. **Each search engine is given sixty game pages in five minutes, then a 429** (ADR 0122), so that one
+  cannot spend the share of IGDB that readers' pages draw on. Bot Control's own rules refuse nobody: the group is
+  counted, for its labels. See `docs/decisions/0120-*`.
 
 - **Production is the same stacks, and one workflow deploys both.** `-c env=prod` synthesises what dev
   has, in the production account, less `Dns`: the domain's zone was made by hand and is looked up, never

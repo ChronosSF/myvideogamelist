@@ -8,7 +8,9 @@ takes the WAF off the deferred lists of [0044](0044-what-the-deployment-walkthro
 is run by hand since [0099](0099-dev-is-deployed-by-hand.md). Dev's ACL holds a second rule, behind this one,
 since [0119](0119-a-game-page-is-given-to-a-browser-that-answers-a-challenge-on-dev-alone.md), which is what stops a crawl
 from hundreds of addresses, and since [0120](0120-a-search-engine-passes-the-challenge-once-aws-has-verified-it.md)
-both environments hold the same five. Where this record says "one rule" it means the ACL as it was before.
+both environments hold the same five, six since
+[0122](0122-each-search-engine-reads-sixty-game-pages-in-five-minutes.md). Where this record
+says "one rule" it means the ACL as it was before.
 
 ## Context
 
