@@ -187,8 +187,9 @@ public sealed class DataStack : Stack
     /// are parameters now, the header's, the SSR task's group, and every output that release reads. This stack is
     /// deployed first, while that release is still the one serving, and may still be the one gone back to if the
     /// next fails; and CloudFormation reads an output again whenever it deploys what names it. All of it goes, with
-    /// the empty subnets and the namespace above, once dev has run in the new shape
-    /// (<c>infra/README.md</c>, "Moving dev to one task").
+    /// the namespace above, once dev has run in the new shape (<c>infra/README.md</c>, "Moving dev to one task").
+    /// <b>Dev's empty <c>alb</c> group stays first in the VPC's list</b>: taking it out moves the addresses of every
+    /// subnet after it, the database's among them, and a subnet whose addresses change is replaced.
     /// </summary>
     private void KeepWhatTheOldReleaseReads(Site site)
     {

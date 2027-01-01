@@ -504,9 +504,10 @@ minutes in step 3**, so choose the time and tell the testers. With the `mvgl-dev
    balancer and services go. A task that does not start sends the stack back to the old shape by itself.
 4. **`node scripts/dev-check.mjs`**, and a page or two in a browser.
 
-What dev keeps from the old shape, about $1.70 a month of it, is `KeepWhatTheOldReleaseReads` in `DataStack.cs`,
-with the public `alb` subnets and the namespace, and is removed in a change of its own after a few quiet days. The
-`alb` subnets have to stay: they are first in the list, and taking them out moves every address after them.
+What dev keeps from the old shape, about $1.70 a month of it, is `KeepWhatTheOldReleaseReads` in `DataStack.cs`
+and the namespace, which are removed in a change of their own after a few quiet days. **The empty `alb` subnets stay**,
+and cost nothing: they are first in the VPC's list, and taking them out moves every address after them, which would
+replace the database's subnets.
 
 ## Signing in with Google and Discord
 
