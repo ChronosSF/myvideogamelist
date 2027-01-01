@@ -328,7 +328,8 @@ jobs:
   # it retried, so re-run a failure once before looking into it. See ADR 0061.
   images:
     name: Images
-    runs-on: ubuntu-latest
+    # The processor they are deployed on, and so the only one they can be started on here (ADR 0121).
+    runs-on: ubuntu-24.04-arm
     # A cold build of both took under three minutes.
     timeout-minutes: 15
     # No build record uploaded as an artifact: nobody reads it, anyone signed in can download one from a
@@ -348,7 +349,7 @@ jobs:
         with:
           context: .
           file: MyVideoGameList.Server/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/arm64
           push: false
           provenance: false
           cache-from: type=gha,scope=api
@@ -357,7 +358,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: myvideogamelist.client
-          platforms: linux/amd64
+          platforms: linux/arm64
           push: false
           load: true
           provenance: false

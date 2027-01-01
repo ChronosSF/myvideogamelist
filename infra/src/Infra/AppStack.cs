@@ -8,16 +8,16 @@ using Amazon.CDK.AWS.IAM;
 using Amazon.CDK.AWS.Logs;
 using Amazon.CDK.AWS.Route53;
 using Amazon.CDK.AWS.Route53.Targets;
-using Amazon.CDK.AWS.ServiceDiscovery;
 using Amazon.CDK.AWS.SSM;
 using Constructs;
 
 namespace Infra;
 
 /// <summary>
-/// The disposable stack: the balancer, both services, their log groups, the distribution in front of
-/// the balancer, the DNS alias, and the alarms on all of it (ADR 0080). Destroying it is the pause lever that matters, because the
-/// balancer, not the containers, is what an idle environment pays for (ADR 0044). The distribution
+/// The disposable stack: the balancer, the one service that runs both processes, their log groups, the
+/// distribution in front of the balancer, the DNS alias, and the alarms on all of it (ADR 0080). Destroying it is
+/// the pause lever that matters, because the balancer is most of what an idle environment pays for (ADR 0044,
+/// 0121). The distribution
 /// lives here because its origin is the balancer this stack creates and destroys, which is also why
 /// a park and a resume take several minutes longer than they did before it (ADR 0046).
 /// </summary>
@@ -25,8 +25,24 @@ public sealed class AppStack : Stack
 {
     private const string Production = "Production";
 
+    /// <summary>The one service, and the family of its task definitions, which the scripts and the workflow name.</summary>
+    internal const string ServiceName = "web";
+
+    private const string ApiContainer = "api";
+    private const string SsrContainer = "ssr";
+    private const int ApiPort = 8080;
+    private const int SsrPort = 3000;
+    private const int ContainerMemoryMiB = 512;
+
+    /// <summary>What the images are built for, here and in the migration task, which runs the API's (ADR 0121).</summary>
+    internal static RuntimePlatform Arm { get; } = new()
+    {
+        CpuArchitecture = CpuArchitecture.ARM64,
+        OperatingSystemFamily = OperatingSystemFamily.LINUX,
+    };
+
     /// <summary>
-    /// How long the balancer keeps an idle connection to a target open. The SSR task is given it as
+    /// How long the balancer keeps an idle connection to a target open. The SSR server is given it as
     /// <c>BALANCER_IDLE_TIMEOUT_SECONDS</c> and keeps its own idle connections longer, so that the
     /// balancer never sends a request down one the server is closing, which the viewer gets as a 502.
     /// The server refuses to start without it (ADR 0093).
@@ -43,68 +59,59 @@ public sealed class AppStack : Stack
         ICertificate edgeCertificate, string webAclArn, string imageTag)
         : base(scope, id, props)
     {
-        var albSubnets = data.Vpc.SelectSubnets(new SubnetSelection { SubnetGroupName = "alb" });
-        var taskSubnets = new SubnetSelection { SubnetGroupName = "tasks" };
+        var balancerSubnets = data.Vpc.SelectSubnets(new SubnetSelection { SubnetGroupName = DataStack.BalancerSubnets });
 
         // Kept, because the alarms count lines in it.
         var apiLogs = LogGroup(site, "api");
-        var (apiTask, apiContainer) = ApiTask(site, data, albSubnets, imageTag, apiLogs);
-        var apiService = Service(site, data, "api", apiTask, data.ApiSecurityGroup, taskSubnets, registerInNamespace: true);
-        var ssrService = Service(site, data, "ssr", SsrTask(site, data, imageTag), data.SsrSecurityGroup, taskSubnets, registerInNamespace: false);
+        var (task, apiContainer) = WebTask(site, data, balancerSubnets, imageTag, apiLogs);
+        var service = Service(data, task);
 
-        var alb = new ApplicationLoadBalancer(this, "Alb", new ApplicationLoadBalancerProps
+        // Internal: it has private addresses and nothing else, in subnets with no route to the internet, and only
+        // a CloudFront distribution of this account can reach it, through a VPC origin (ADR 0121). A public one
+        // pays for an address in each zone to be reached by nobody but CloudFront.
+        var alb = new ApplicationLoadBalancer(this, "Balancer", new ApplicationLoadBalancerProps
         {
-            LoadBalancerName = $"{site.Prefix}-alb",
+            LoadBalancerName = $"{site.Prefix}-internal",
             Vpc = data.Vpc,
-            InternetFacing = true,
+            InternetFacing = false,
             SecurityGroup = data.AlbSecurityGroup,
-            VpcSubnets = new SubnetSelection { SubnetGroupName = "alb" },
+            VpcSubnets = new SubnetSelection { SubnetGroupName = DataStack.BalancerSubnets },
             IdleTimeout = Duration.Seconds(BalancerIdleTimeoutSeconds),
             // The balancer preserves X-Forwarded-For rather than appending CloudFront's address to
             // it, so the right-most entry is the viewer and the API's ForwardLimit stays 1 (D-7).
-            // Trustworthy only because nothing but CloudFront reaches the balancer: the prefix list
-            // in DataStack, and the origin-verify header the listener requires below.
+            // Trustworthy only because nothing but our own distribution reaches the balancer, which has
+            // no public address.
             XffHeaderProcessingMode = XffHeaderProcessingMode.PRESERVE,
         });
 
         // Thirty seconds rather than the default three hundred, or every deploy waits five minutes
         // for the old task to drain.
-        var apiTargets = TargetGroup("Api", data, 8080, "/healthz");
-        var ssrTargets = TargetGroup("Ssr", data, 3000, "/robots.txt");
-        apiTargets.AddTarget(apiService);
-        ssrTargets.AddTarget(ssrService);
+        var apiTargets = TargetGroup("ApiTargets", data, ApiPort, "/healthz");
+        var ssrTargets = TargetGroup("SsrTargets", data, SsrPort, "/robots.txt");
+        apiTargets.AddTarget(service.LoadBalancerTarget(new LoadBalancerTargetOptions { ContainerName = ApiContainer, ContainerPort = ApiPort }));
+        ssrTargets.AddTarget(service.LoadBalancerTarget(new LoadBalancerTargetOptions { ContainerName = SsrContainer, ContainerPort = SsrPort }));
 
-        // One listener, on 443. The port-80 redirect went with CloudFront: the balancer's group
-        // admits CloudFront's prefix list on 443 only (DataStack), so nothing could reach port 80,
-        // and the viewer's plain HTTP is redirected by the distribution instead. The API never
-        // redirects (ADR 0044).
+        // One listener, on 443: the viewer's plain HTTP is redirected by the distribution, and the API
+        // never redirects (ADR 0044).
         //
-        // Open = false, because CDK otherwise "opens" an internet-facing balancer by adding
-        // 0.0.0.0/0 ingress on the listener port to its security group - which here is the data
-        // stack's, and would silently undo the CloudFront-only rule it holds. Every ingress rule the
-        // balancer has is owned by DataStack and nothing else; the review on #175 caught this.
+        // Open = false, because CDK otherwise adds an ingress rule for the listener's port to the
+        // balancer's security group, which here is the data stack's. Every ingress rule the balancer has
+        // is owned by DataStack and nothing else; the review on #175 caught this.
         //
-        // The prefix list proves only that a request came through *some* distribution, so ours
-        // sends a header whose value is a secret, the listener's default action is a 403, and every
-        // forwarding rule requires the header (ADR 0046). The value is a Secrets Manager dynamic
-        // reference, which CloudFormation resolves at deploy time: it is in no template.
-        var originVerify = data.OriginVerify.SecretValue.UnsafeUnwrap();
-        var fromOurDistribution = ListenerCondition.HttpHeader(site.OriginVerifyHeader, [originVerify]);
+        // It asks for no proof that a request is our distribution's, as it did while it had a public
+        // address (ADR 0046): a VPC origin can be named only by a distribution of the account it is in,
+        // or of one it has been shared with, and this one is shared with nobody (ADR 0121).
         var https = alb.AddListener("Https", new BaseApplicationListenerProps
         {
             Port = 443,
             Open = false,
             Certificates = [ListenerCertificate.FromCertificateManager(data.Certificate)],
-            DefaultAction = ListenerAction.FixedResponse(403, new FixedResponseOptions
-            {
-                ContentType = "text/plain",
-                MessageBody = "This balancer answers its own distribution only.",
-            }),
+            DefaultTargetGroups = [ssrTargets],
         });
         https.AddTargetGroups("Api", new AddApplicationTargetGroupsProps
         {
             Priority = 10,
-            Conditions = [fromOurDistribution, ListenerCondition.PathPatterns(["/api/*"])],
+            Conditions = [ListenerCondition.PathPatterns(["/api/*"])],
             TargetGroups = [apiTargets],
         });
         // Not under /api/, so without this rule they would reach the SSR server and 404. Exposed in
@@ -114,17 +121,11 @@ public sealed class AppStack : Stack
         https.AddTargetGroups("Health", new AddApplicationTargetGroupsProps
         {
             Priority = 20,
-            Conditions = [fromOurDistribution, ListenerCondition.PathPatterns(["/healthz", "/readyz"])],
+            Conditions = [ListenerCondition.PathPatterns(["/healthz", "/readyz"])],
             TargetGroups = [apiTargets],
         });
-        https.AddTargetGroups("Ssr", new AddApplicationTargetGroupsProps
-        {
-            Priority = 30,
-            Conditions = [fromOurDistribution],
-            TargetGroups = [ssrTargets],
-        });
 
-        var edge = new Edge(this, "Edge", site, alb, edgeCertificate, webAclArn, data.BasicAuthStore, originVerify);
+        var edge = new Edge(this, "Edge", site, alb, edgeCertificate, webAclArn, data.BasicAuthStore);
         Distribution = edge.Distribution;
 
         // The API takes a withdrawn profile off the edge itself, after the write that withdrew it
@@ -134,7 +135,7 @@ public sealed class AppStack : Stack
         // the balancer, and neither of those refers back to a task or a service, so there is no
         // cycle. It does mean a resume starts the API only once the distribution exists.
         apiContainer.AddEnvironment("CloudFront__DistributionId", edge.Distribution.DistributionId);
-        apiTask.TaskRole.AddToPrincipalPolicy(new PolicyStatement(new PolicyStatementProps
+        task.TaskRole.AddToPrincipalPolicy(new PolicyStatement(new PolicyStatementProps
         {
             Sid = "InvalidateWithdrawnProfiles",
             Actions = ["cloudfront:CreateInvalidation"],
@@ -176,20 +177,37 @@ public sealed class AppStack : Stack
     }
 
     /// <summary>
-    /// The API's task definition, and its container, which is handed back so that the distribution
-    /// id can join its environment once the distribution exists.
+    /// The one task definition, which runs the API and the SSR server side by side (ADR 0121), and the API's
+    /// container, which is handed back so that the distribution id can join its environment once the
+    /// distribution exists.
     /// </summary>
-    private (FargateTaskDefinition Task, ContainerDefinition Container) ApiTask(
-        Site site, DataStack data, ISelectedSubnets albSubnets, string imageTag, LogGroup logs)
+    /// <remarks>
+    /// The two share the task's address, its security group and its role, so the SSR server's process could ask
+    /// for the API's credentials, which it does not. Each keeps the half gigabyte it had as a task of its own, so
+    /// one that leaks is stopped before it takes the other's.
+    /// </remarks>
+    private (FargateTaskDefinition Task, ContainerDefinition Api) WebTask(
+        Site site, DataStack data, ISelectedSubnets balancerSubnets, string imageTag, LogGroup logs)
     {
-        // Named, because the production account's email role trusts it by its ARN, and a resume
-        // makes it anew (ADR 0088). Everything else about it is what the task definition would
-        // have made.
-        var task = Task(site, "api", new Role(this, "apiTaskRole", new RoleProps
+        var task = new FargateTaskDefinition(this, "webTask", new FargateTaskDefinitionProps
         {
-            RoleName = site.ApiTaskRoleName,
-            AssumedBy = new ServicePrincipal("ecs-tasks.amazonaws.com"),
-        }));
+            Family = $"{site.Prefix}-{ServiceName}",
+            // The smallest Fargate has. Two weeks of dev, two tasks of this size, averaged under 5% of it
+            // each, and dev's load check found IGDB's limit long before the processor's (#447, ADR 0121).
+            Cpu = 256,
+            MemoryLimitMiB = 2 * ContainerMemoryMiB,
+            // A fifth cheaper than x86 for the same size. The images are built for it alone, so an image pushed
+            // before ADR 0121 does not start here.
+            RuntimePlatform = Arm,
+            // Named, because the production account's email role trusts it by its ARN, and a resume
+            // makes it anew (ADR 0088). Everything else about it is what the task definition would
+            // have made.
+            TaskRole = new Role(this, "apiTaskRole", new RoleProps
+            {
+                RoleName = site.ApiTaskRoleName,
+                AssumedBy = new ServicePrincipal("ecs-tasks.amazonaws.com"),
+            }),
+        });
 
         // The ring that signs the cookie lives in Parameter Store under this path, and the task role
         // may read and write beneath it and nowhere else in the store (ADR 0043). The repository is
@@ -216,10 +234,42 @@ public sealed class AppStack : Stack
             Resources = [signInArn, $"{signInArn}/*"],
         }));
 
-        var container = task.AddContainer("api", new ContainerDefinitionOptions
+        // IGDB's and Turnstile's keys, set by hand as SecureString parameters, which cost nothing where a secret of
+        // Secrets Manager's costs $0.40 a month (ADR 0121). Read by ECS as the task starts.
+        Amazon.CDK.AWS.ECS.Secret Key(string id, string name)
+        {
+            // Never used: CloudFormation looks a parameter of this type up by its name as it builds the change set,
+            // so a deploy where nobody has set one stops there and names it, as AdminAccountIdIsSet does below.
+            _ = new Amazon.CDK.CfnParameter(this, $"{id}IsSet", new Amazon.CDK.CfnParameterProps
+            {
+                Type = "AWS::SSM::Parameter::Name",
+                Default = name,
+                Description = "Checked for at deploy time only. ECS reads the value itself as the task starts.",
+            });
+            return Amazon.CDK.AWS.ECS.Secret.FromSsmParameter(StringParameter.FromSecureStringParameterAttributes(
+                this, id, new SecureStringParameterAttributes { ParameterName = name }));
+        }
+
+        var container = task.AddContainer(ApiContainer, new ContainerDefinitionOptions
         {
             Image = ContainerImage.FromEcrRepository(data.ApiRepository, imageTag),
-            PortMappings = [new PortMapping { ContainerPort = 8080 }],
+            PortMappings = [new PortMapping { ContainerPort = ApiPort }],
+            MemoryLimitMiB = ContainerMemoryMiB,
+            // What the SSR server waits for before it starts, so that the balancer never sends a page to one
+            // whose API is still starting beside it. The liveness check alone, which asks nothing of the database
+            // or IGDB. The image has no curl, and bash opens a connection by itself.
+            HealthCheck = new Amazon.CDK.AWS.ECS.HealthCheck
+            {
+                Command =
+                [
+                    "CMD", "bash", "-c",
+                    $"exec 3<>/dev/tcp/127.0.0.1/{ApiPort} && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $status == *' 200 '* ]]",
+                ],
+                Interval = Duration.Seconds(10),
+                Timeout = Duration.Seconds(5),
+                Retries = 6,
+                StartPeriod = Duration.Seconds(120),
+            },
             Environment = new Dictionary<string, string>
             {
                 // Production in dev too: the application's only environment switch is
@@ -234,18 +284,18 @@ public sealed class AppStack : Stack
                 // CloudFront, because the balancer preserves the header (ADR 0033, 0044).
                 ["ForwardedHeaders__Enabled"] = "true",
                 ["ForwardedHeaders__ForwardLimit"] = "1",
-                ["ForwardedHeaders__KnownNetworks__0"] = albSubnets.Subnets[0].Ipv4CidrBlock,
-                ["ForwardedHeaders__KnownNetworks__1"] = albSubnets.Subnets[1].Ipv4CidrBlock,
+                ["ForwardedHeaders__KnownNetworks__0"] = balancerSubnets.Subnets[0].Ipv4CidrBlock,
+                ["ForwardedHeaders__KnownNetworks__1"] = balancerSubnets.Subnets[1].Ipv4CidrBlock,
             },
             Secrets = new Dictionary<string, Amazon.CDK.AWS.ECS.Secret>
             {
                 ["PGPASSWORD"] = Amazon.CDK.AWS.ECS.Secret.FromSecretsManager(data.DbSecret, "password"),
-                ["Igdb__ClientId"] = Amazon.CDK.AWS.ECS.Secret.FromSecretsManager(data.IgdbSecret, "ClientId"),
-                ["Igdb__ClientSecret"] = Amazon.CDK.AWS.ECS.Secret.FromSecretsManager(data.IgdbSecret, "ClientSecret"),
+                ["Igdb__ClientId"] = Key("IgdbClientId", $"{site.IgdbParameterPath}/client-id"),
+                ["Igdb__ClientSecret"] = Key("IgdbClientSecret", $"{site.IgdbParameterPath}/client-secret"),
                 // Both halves of the sign-up's check (ADR 0092). The site key is public, and the API hands it to
                 // the page; it lives beside the secret so that one widget's pair is set in one place.
-                ["Turnstile__SiteKey"] = Amazon.CDK.AWS.ECS.Secret.FromSecretsManager(data.TurnstileSecret, "SiteKey"),
-                ["Turnstile__SecretKey"] = Amazon.CDK.AWS.ECS.Secret.FromSecretsManager(data.TurnstileSecret, "SecretKey"),
+                ["Turnstile__SiteKey"] = Key("TurnstileSiteKey", $"{site.TurnstileParameterPath}/site-key"),
+                ["Turnstile__SecretKey"] = Key("TurnstileSecretKey", $"{site.TurnstileParameterPath}/secret-key"),
                 // Who the admin is (ADR 0042): an account id, set by hand in Parameter Store and read by the
                 // task as it starts, so that naming somebody is that value and a restart of the service, with
                 // no deploy. It is no secret; it comes this way because the id exists only once its owner has
@@ -295,23 +345,24 @@ public sealed class AppStack : Stack
             }));
         }
 
+        AddSsrContainer(site, data, imageTag, task, container);
         return (task, container);
     }
 
-    private FargateTaskDefinition SsrTask(Site site, DataStack data, string imageTag)
+    private void AddSsrContainer(Site site, DataStack data, string imageTag, FargateTaskDefinition task, ContainerDefinition api)
     {
-        var task = Task(site, "ssr");
-
-        var container = task.AddContainer("ssr", new ContainerDefinitionOptions
+        var container = task.AddContainer(SsrContainer, new ContainerDefinitionOptions
         {
             Image = ContainerImage.FromEcrRepository(data.SsrRepository, imageTag),
-            PortMappings = [new PortMapping { ContainerPort = 3000 }],
+            PortMappings = [new PortMapping { ContainerPort = SsrPort }],
+            MemoryLimitMiB = ContainerMemoryMiB,
             Environment = new Dictionary<string, string>
             {
-                // Inside the VPC, by the name Cloud Map registers for the API service, plain HTTP.
-                ["API_BASE_URL"] = $"http://api.{site.InternalDomain}:8080",
+                // Beside it in the task, over loopback, which the API trusts for no forwarded header: a
+                // loader's call is the SSR server's own, whatever it says of whom it is for (ADR 0033).
+                ["API_BASE_URL"] = $"http://127.0.0.1:{ApiPort}",
                 ["SITE_URL"] = $"https://{site.Host}",
-                ["PORT"] = "3000",
+                ["PORT"] = SsrPort.ToString(CultureInfo.InvariantCulture),
                 ["BALANCER_IDLE_TIMEOUT_SECONDS"] = BalancerIdleTimeoutSeconds.ToString(CultureInfo.InvariantCulture),
                 // HOST stays unset so the server listens on every interface, which the balancer needs.
             },
@@ -325,11 +376,12 @@ public sealed class AppStack : Stack
             container.AddEnvironment("SITE_INDEXABLE", "true");
         }
 
-        return task;
+        // And stopped before the API is, for the same dependency, so a page under way still has its API.
+        container.AddContainerDependencies(new ContainerDependency { Container = api, Condition = ContainerDependencyCondition.HEALTHY });
     }
 
     private ApplicationTargetGroup TargetGroup(string id, DataStack data, int port, string healthPath) =>
-        new(this, $"{id}TargetGroup", new ApplicationTargetGroupProps
+        new(this, id, new ApplicationTargetGroupProps
         {
             Vpc = data.Vpc,
             Port = port,
@@ -340,19 +392,6 @@ public sealed class AppStack : Stack
             // IGDB outage the balancer would remove the very instance ADR 0034 says must stay in
             // rotation. /robots.txt is a resource route that calls nothing upstream.
             HealthCheck = new Amazon.CDK.AWS.ElasticLoadBalancingV2.HealthCheck { Path = healthPath },
-        });
-
-    /// <summary>
-    /// A task definition; its role is <paramref name="taskRole"/>, or one the definition makes.
-    /// </summary>
-    private FargateTaskDefinition Task(Site site, string name, IRole? taskRole = null) =>
-        // The smallest Fargate size; neither process has been measured (ADR 0044).
-        new(this, $"{name}Task", new FargateTaskDefinitionProps
-        {
-            Family = $"{site.Prefix}-{name}",
-            Cpu = 256,
-            MemoryLimitMiB = 512,
-            TaskRole = taskRole,
         });
 
     private LogGroup LogGroup(Site site, string name) =>
@@ -366,35 +405,24 @@ public sealed class AppStack : Stack
     private static LogDriver Logging(ILogGroup logs, string name) =>
         LogDrivers.AwsLogs(new AwsLogDriverProps { LogGroup = logs, StreamPrefix = name });
 
-    private FargateService Service(Site site, DataStack data, string name, FargateTaskDefinition task,
-        ISecurityGroup securityGroup, SubnetSelection subnets, bool registerInNamespace) =>
-        new(this, $"{name}Service", new FargateServiceProps
+    private FargateService Service(DataStack data, FargateTaskDefinition task) =>
+        new(this, "webService", new FargateServiceProps
         {
-            ServiceName = name,
+            ServiceName = ServiceName,
             Cluster = data.Cluster,
             TaskDefinition = task,
-            // One task per service is what makes AddMemoryCache correct: the IGDB token, the caches
+            // One task is what makes AddMemoryCache correct: the IGDB token, the caches
             // and both limiters are per process (ADR 0033, 0034). Not raised before #101.
             DesiredCount = 1,
             AssignPublicIp = true,
-            VpcSubnets = subnets,
-            SecurityGroups = [securityGroup],
-            HealthCheckGracePeriod = Duration.Seconds(60),
+            VpcSubnets = new SubnetSelection { SubnetGroupName = "tasks" },
+            SecurityGroups = [data.ApiSecurityGroup],
+            // The API, and then the SSR server, on a quarter of a processor between them.
+            HealthCheckGracePeriod = Duration.Seconds(180),
             // A deploy starts the new task before stopping the old one, and a revision whose tasks
             // never pass their health checks is rolled back rather than retried.
             MinHealthyPercent = 100,
             MaxHealthyPercent = 200,
             CircuitBreaker = new DeploymentCircuitBreaker { Enable = true, Rollback = true },
-            // Cloud Map DNS rather than Service Connect: a name and nothing else, no sidecar, and the
-            // API sees the SSR task's own address rather than loopback (ADR 0044).
-            CloudMapOptions = registerInNamespace
-                ? new CloudMapOptions
-                {
-                    Name = name,
-                    CloudMapNamespace = data.Cluster.DefaultCloudMapNamespace,
-                    DnsRecordType = DnsRecordType.A,
-                    DnsTtl = Duration.Seconds(10),
-                }
-                : null,
         });
 }

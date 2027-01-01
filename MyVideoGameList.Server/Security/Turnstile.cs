@@ -189,10 +189,10 @@ public static class TurnstileRegistration
     /// token whoever asks, so one in a deployment would take any sign-up a bot sent, with a clean log.
     /// </para>
     /// <para>
-    /// <b>The Data stack's placeholder is no keys.</b> It makes the secret before anybody has a
-    /// pair to put in it, with <see cref="TurnstilePlaceholder.SiteKey"/> beside a generated secret, and
-    /// the application stack hands the API both. Taken as a pair, the page would be given a site key
-    /// Cloudflare has never heard of, and Cloudflare asked with a secret nobody was given.
+    /// <b>The Data stack's placeholder is no keys.</b> The secret the pair used to be in was made before anybody
+    /// had one to put in it, with <see cref="TurnstilePlaceholder.SiteKey"/> beside a generated secret, and the
+    /// parameters the API is handed now may have been copied from it (ADR 0121). Taken as a pair, the page would
+    /// be given a site key Cloudflare has never heard of, and Cloudflare asked with a secret nobody was given.
     /// </para>
     /// <para>
     /// <c>Turnstile:SiteVerifyUrl</c> is for the browser smoke test's stand-in, which answers as
@@ -207,7 +207,7 @@ public static class TurnstileRegistration
         var siteKey = Value(section, "SiteKey");
         var secretKey = Value(section, "SecretKey");
 
-        // What the Data stack made and nobody has set yet: no pair at all, whatever is beside it.
+        // The placeholder, which nobody has replaced yet: no pair at all, whatever is beside it.
         if (siteKey == TurnstilePlaceholder.SiteKey) (siteKey, secretKey) = (null, null);
 
         if ((siteKey is null) != (secretKey is null))

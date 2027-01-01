@@ -39,6 +39,8 @@ public sealed class MigrateStack : Stack
             Family = $"{site.Prefix}-migrate",
             Cpu = 256,
             MemoryLimitMiB = 512,
+            // The API's image, so what the API's runs on.
+            RuntimePlatform = AppStack.Arm,
             TaskRole = taskRole,
             ExecutionRole = executionRole,
         });

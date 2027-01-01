@@ -15,9 +15,8 @@ namespace Infra;
 
 /// <summary>
 /// Everything long-lived: the network and every security group, the database and its secret, the
-/// image repositories, the cluster and its private namespace, the regional certificate, the deploy
-/// role GitHub assumes, the store the basic-auth credential lives in, and the secret the distribution
-/// proves itself to the balancer with. The application stack can be destroyed and recreated without
+/// image repositories, the cluster, the regional certificate, the deploy role GitHub assumes, and the store
+/// the basic-auth credential lives in. The application stack can be destroyed and recreated without
 /// touching any of it, which is the pause lever that matters (ADR 0044).
 /// </summary>
 public sealed class DataStack : Stack
@@ -25,17 +24,16 @@ public sealed class DataStack : Stack
     public Vpc Vpc { get; }
     public SecurityGroup AlbSecurityGroup { get; }
     public SecurityGroup ApiSecurityGroup { get; }
-    public SecurityGroup SsrSecurityGroup { get; }
     public DatabaseInstance Database { get; }
     public DatabaseSecret DbSecret { get; }
-    public Secret IgdbSecret { get; }
-    public Secret TurnstileSecret { get; }
     public Repository ApiRepository { get; }
     public Repository SsrRepository { get; }
     public Amazon.CDK.AWS.ECS.Cluster Cluster { get; }
     public ICertificate Certificate { get; }
     public KeyValueStore BasicAuthStore { get; }
-    public Secret OriginVerify { get; }
+
+    /// <summary>The subnets the balancer is in, which are the API's forwarded-headers trust list.</summary>
+    internal const string BalancerSubnets = "balancer";
 
     /// <summary>
     /// The database's engine, class and size, and the names it is made with. Named once because the move
@@ -56,36 +54,39 @@ public sealed class DataStack : Stack
         : base(scope, id, props)
     {
         // Two availability zones because a balancer and an RDS subnet group each need two; no NAT
-        // gateway (ADR 0015) - the tasks have public addresses and reach IGDB, Steam, ECR and the
+        // gateway (ADR 0015) - the task has a public address and reaches IGDB, Steam, ECR and the
         // AWS APIs through the internet gateway. The balancer gets subnets of its own so that "the
-        // balancer's subnets" is an exact thing to name in the forwarded-headers trust list.
+        // balancer's subnets" is an exact thing to name in the forwarded-headers trust list, and they have
+        // no route to the internet, which CloudFront's private connection to it does not need (ADR 0121).
+        //
+        // The order decides each subnet's addresses, and an address changed is a subnet replaced, the
+        // database's among them. So dev, which was made with a public group for its balancer in front, keeps
+        // that group where it is, empty, and has the new one after the rest.
+        var tasks = new SubnetConfiguration { Name = "tasks", SubnetType = SubnetType.PUBLIC, CidrMask = 24 };
+        var isolated = new SubnetConfiguration { Name = "data", SubnetType = SubnetType.PRIVATE_ISOLATED, CidrMask = 24 };
+        var balancer = new SubnetConfiguration { Name = BalancerSubnets, SubnetType = SubnetType.PRIVATE_ISOLATED, CidrMask = 27 };
         Vpc = new Vpc(this, "Vpc", new VpcProps
         {
             VpcName = site.Prefix,
             MaxAzs = 2,
             NatGateways = 0,
-            SubnetConfiguration =
-            [
-                new SubnetConfiguration { Name = "alb", SubnetType = SubnetType.PUBLIC, CidrMask = 27 },
-                new SubnetConfiguration { Name = "tasks", SubnetType = SubnetType.PUBLIC, CidrMask = 24 },
-                new SubnetConfiguration { Name = "data", SubnetType = SubnetType.PRIVATE_ISOLATED, CidrMask = 24 },
-            ],
+            SubnetConfiguration = MovedToOneTask(site)
+                ? [new SubnetConfiguration { Name = "alb", SubnetType = SubnetType.PUBLIC, CidrMask = 27 }, tasks, isolated, balancer]
+                : [balancer, tasks, isolated],
         });
 
-        // All four groups and every rule between them live here, so the application stack can come
+        // Every group and every rule between them live here, so the application stack can come
         // and go without touching them and the two stacks cannot form a dependency cycle.
         AlbSecurityGroup = Group("Alb", "the load balancer", allowAllOutbound: true);
+        // The task's, which runs the SSR server beside the API (ADR 0121). A group's description cannot be
+        // changed without replacing it.
         ApiSecurityGroup = Group("Api", "the API tasks", allowAllOutbound: true);
-        SsrSecurityGroup = Group("Ssr", "the SSR tasks", allowAllOutbound: true);
         var dbSecurityGroup = Group("Db", "the database", allowAllOutbound: false);
 
-        // Only CloudFront's origin-facing addresses may reach the balancer. The managed list counts
-        // as 55 rules against a default quota of 60 per group, so it fits on one port and not on
-        // two, which is why the balancer has no port-80 listener. It proves that a request came
-        // through some distribution; that it came through ours is the origin-verify header below,
-        // which the balancer's listener requires (ADR 0046). Before CloudFront existed this group
-        // admitted one address instead, the owner's; that parameter is gone, so nothing can quietly
-        // reopen the balancer to an address.
+        // Only CloudFront's origin-facing addresses may reach the balancer, which is what AWS asks of a VPC
+        // origin's group, and since the balancer has no public address the only ones that can are our own
+        // distribution's, over its private connection (ADR 0121). The managed list counts as 55 rules
+        // against a default quota of 60 per group, so it fits on one port and not on two.
         var cloudFront = PrefixList.FromLookup(this, "CloudFrontOrigins", new PrefixListLookupOptions
         {
             PrefixListName = "com.amazonaws.global.cloudfront.origin-facing",
@@ -93,8 +94,7 @@ public sealed class DataStack : Stack
         AlbSecurityGroup.AddIngressRule(Peer.PrefixList(cloudFront.PrefixListId), Port.Tcp(443), "HTTPS from CloudFront only");
 
         ApiSecurityGroup.AddIngressRule(AlbSecurityGroup, Port.Tcp(8080), "from the balancer");
-        ApiSecurityGroup.AddIngressRule(SsrSecurityGroup, Port.Tcp(8080), "from the SSR server");
-        SsrSecurityGroup.AddIngressRule(AlbSecurityGroup, Port.Tcp(3000), "from the balancer");
+        ApiSecurityGroup.AddIngressRule(AlbSecurityGroup, Port.Tcp(3000), "from the balancer, for the SSR server");
         dbSecurityGroup.AddIngressRule(ApiSecurityGroup, Port.Tcp(5432), "from the API tasks");
 
         // A generated secret of our own rather than RDS's managed master password: that one rotates
@@ -127,67 +127,23 @@ public sealed class DataStack : Stack
             RemovalPolicy = RemovalPolicy.SNAPSHOT,
         });
 
-        // Created with a placeholder so the real value never passes through CloudFormation or the
-        // repository; it is set by hand once the stack exists (ADR 0005).
-        IgdbSecret = new Secret(this, "IgdbSecret", new SecretProps
-        {
-            SecretName = site.IgdbSecretName,
-            Description = "IGDB client credentials. Set the real ClientId and ClientSecret by hand.",
-            GenerateSecretString = new SecretStringGenerator
-            {
-                SecretStringTemplate = "{\"ClientId\":\"set-me\"}",
-                GenerateStringKey = "ClientSecret",
-            },
-        });
-
-        // This environment's Turnstile widget: the site key the sign-up page draws with and the secret
-        // the API asks Cloudflare with (ADR 0092). A placeholder, as IGDB's is, and both halves are set
-        // by hand from Cloudflare's dashboard. The placeholder site key is the API's own constant, which
-        // it reads as no keys at all: until the pair is set it takes no sign-ups, answers 503 to the page
-        // asking for the site key, and logs why.
-        TurnstileSecret = new Secret(this, "TurnstileSecret", new SecretProps
-        {
-            SecretName = site.TurnstileSecretName,
-            Description = "Cloudflare Turnstile's site key and secret key. Set the real SiteKey and SecretKey by hand.",
-            GenerateSecretString = new SecretStringGenerator
-            {
-                SecretStringTemplate = $"{{\"SiteKey\":\"{TurnstilePlaceholder.SiteKey}\"}}",
-                GenerateStringKey = "SecretKey",
-            },
-        });
-
-        // What the distribution sends in its origin-verify header and the balancer's listener
-        // requires (ADR 0046). Generated here and read by the application stack as a dynamic
-        // reference, so the value is in no template; letters and digits only, because it travels
-        // in a header and a listener rule compares it. Long-lived so that a resume, which recreates
-        // both the distribution and the listener, finds the same value on both sides.
-        OriginVerify = new Secret(this, "OriginVerify", new SecretProps
-        {
-            SecretName = site.OriginVerifySecretName,
-            Description = "The value of the header CloudFront sends to the balancer, which the listener requires",
-            GenerateSecretString = new SecretStringGenerator
-            {
-                ExcludePunctuation = true,
-                PasswordLength = 40,
-            },
-        });
-
         ApiRepository = ImageRepository("Api", "mvgl/api");
         SsrRepository = ImageRepository("Ssr", "mvgl/ssr");
 
-        // The cluster costs nothing. Its namespace is a Route 53 private zone, billed on creation
-        // unless deleted within twelve hours, which is why it lives here and not with the services.
+        // The cluster costs nothing.
         Cluster = new Amazon.CDK.AWS.ECS.Cluster(this, "Cluster", new Amazon.CDK.AWS.ECS.ClusterProps
         {
             ClusterName = site.ClusterName,
             Vpc = Vpc,
             EnableFargateCapacityProviders = true,
-            DefaultCloudMapNamespace = new Amazon.CDK.AWS.ECS.CloudMapNamespaceOptions
-            {
-                Name = site.InternalDomain,
-                Type = NamespaceType.DNS_PRIVATE,
-                UseForServiceConnect = false,
-            },
+            DefaultCloudMapNamespace = MovedToOneTask(site)
+                ? new Amazon.CDK.AWS.ECS.CloudMapNamespaceOptions
+                {
+                    Name = site.InternalDomain,
+                    Type = NamespaceType.DNS_PRIVATE,
+                    UseForServiceConnect = false,
+                }
+                : null,
         });
 
         Certificate = new Certificate(this, "Certificate", new CertificateProps
@@ -216,6 +172,77 @@ public sealed class DataStack : Stack
         _ = new CfnOutput(this, "DatabaseEndpoint", new CfnOutputProps { Value = Database.InstanceEndpoint.Hostname });
         _ = new CfnOutput(this, "BasicAuthStoreArn", new CfnOutputProps { Value = BasicAuthStore.KeyValueStoreArn });
         _ = new CfnOutput(this, "DeployRoleArn", new CfnOutputProps { Value = deployRole.RoleArn });
+
+        if (MovedToOneTask(site)) KeepWhatTheOldReleaseReads(site);
+    }
+
+    /// <summary>
+    /// Whether the environment was deployed before the two processes shared a task, and moves to it from that
+    /// shape (ADR 0121): dev, and never production, whose first deploy is the new one.
+    /// </summary>
+    private static bool MovedToOneTask(Site site) => !site.IsProduction;
+
+    /// <summary>
+    /// What a release from before ADR 0121 is made of and a newer one never asks for: the two secrets whose keys
+    /// are parameters now, the header's, the SSR task's group, and every output that release reads. This stack is
+    /// deployed first, while that release is still the one serving, and may still be the one gone back to if the
+    /// next fails; and CloudFormation reads an output again whenever it deploys what names it. All of it goes, with
+    /// the namespace above, once dev has run in the new shape (<c>infra/README.md</c>, "Moving dev to one task").
+    /// <b>Dev's empty <c>alb</c> group stays first in the VPC's list</b>: taking it out moves the addresses of every
+    /// subnet after it, the database's among them, and a subnet whose addresses change is replaced.
+    /// </summary>
+    private void KeepWhatTheOldReleaseReads(Site site)
+    {
+        var ssrSecurityGroup = Group("Ssr", "the SSR tasks", allowAllOutbound: true);
+        ApiSecurityGroup.AddIngressRule(ssrSecurityGroup, Port.Tcp(8080), "from the SSR server");
+        ssrSecurityGroup.AddIngressRule(AlbSecurityGroup, Port.Tcp(3000), "from the balancer");
+
+        var igdb = new Secret(this, "IgdbSecret", new SecretProps
+        {
+            SecretName = site.IgdbSecretName,
+            Description = "IGDB client credentials. Set the real ClientId and ClientSecret by hand.",
+            GenerateSecretString = new SecretStringGenerator
+            {
+                SecretStringTemplate = "{\"ClientId\":\"set-me\"}",
+                GenerateStringKey = "ClientSecret",
+            },
+        });
+        var turnstile = new Secret(this, "TurnstileSecret", new SecretProps
+        {
+            SecretName = site.TurnstileSecretName,
+            Description = "Cloudflare Turnstile's site key and secret key. Set the real SiteKey and SecretKey by hand.",
+            GenerateSecretString = new SecretStringGenerator
+            {
+                SecretStringTemplate = $"{{\"SiteKey\":\"{TurnstilePlaceholder.SiteKey}\"}}",
+                GenerateStringKey = "SecretKey",
+            },
+        });
+        var originVerify = new Secret(this, "OriginVerify", new SecretProps
+        {
+            SecretName = site.OriginVerifySecretName,
+            Description = "The value of the header CloudFront sends to the balancer, which the listener requires",
+            GenerateSecretString = new SecretStringGenerator
+            {
+                ExcludePunctuation = true,
+                PasswordLength = 40,
+            },
+        });
+
+        // By the names CDK gave them when the application stack read them, which are what that release asks for.
+        var publicSubnets = Vpc.SelectSubnets(new SubnetSelection { SubnetGroupName = "alb" }).SubnetIds;
+        foreach (var (name, value) in new Dictionary<string, string>
+        {
+            ["PublishOutputFnGetAttSsrSecurityGroup381B3BF1GroupId4CBC44FA"] = ssrSecurityGroup.SecurityGroupId,
+            ["PublishOutputRefIgdbSecret62B7496D3D96330E"] = igdb.SecretArn,
+            ["PublishOutputRefTurnstileSecret5935B58E6FE60815"] = turnstile.SecretArn,
+            ["PublishOutputRefOriginVerifyED6A82E80F84119C"] = originVerify.SecretArn,
+            ["PublishOutputRefVpcalbSubnet1Subnet0D0230517D8BEAEC"] = publicSubnets[0],
+            ["PublishOutputRefVpcalbSubnet2Subnet7B6FD25562B5A26E"] = publicSubnets[1],
+            ["PublishOutputFnGetAttClusterDefaultServiceDiscoveryNamespaceC336F9B4IdB1363B50"] = Cluster.DefaultCloudMapNamespace!.NamespaceId,
+        })
+        {
+            new CfnOutput(this, $"Old{name[^8..]}", new CfnOutputProps { Value = value }).OverrideLogicalId(name);
+        }
     }
 
     private SecurityGroup Group(string id, string description, bool allowAllOutbound) =>

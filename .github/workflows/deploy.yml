@@ -52,7 +52,9 @@ permissions:
 jobs:
   deploy:
     name: Build, push, and deploy when awake
-    runs-on: ubuntu-latest
+    # ARM, because that is what the images are built for and Fargate runs them on (ADR 0121): built on the
+    # same processor, where another would emulate it.
+    runs-on: ubuntu-24.04-arm
     environment: ${{ inputs.environment }}
     env:
       ENV_NAME: ${{ inputs.environment }}
@@ -146,7 +148,7 @@ jobs:
         with:
           context: .
           file: MyVideoGameList.Server/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/arm64
           push: true
           provenance: false
           build-args: |
@@ -161,7 +163,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: myvideogamelist.client
-          platforms: linux/amd64
+          platforms: linux/arm64
           push: true
           provenance: false
           build-args: |
@@ -291,9 +293,9 @@ jobs:
           TAG: ${{ steps.release.outputs.tag }}
         run: node_modules/.bin/cdk deploy "Mvgl-$ENV_NAME-App" --exclusively -c "env=$ENV_NAME" -c "imageTag=$TAG" --require-approval never
 
-      - name: Wait for both services
+      - name: Wait for the service
         if: env.AWAKE == 'true' && steps.app.outputs.present == 'true'
-        run: aws ecs wait services-stable --cluster "mvgl-$ENV_NAME" --services api ssr
+        run: aws ecs wait services-stable --cluster "mvgl-$ENV_NAME" --services web
 
       # A cached page names hashed bundles the new container no longer has, because the bundles are
       # served by the SSR container and not from S3: without this, a deploy leaves cached pages
@@ -312,7 +314,7 @@ jobs:
       # draining beside the new one - so that test is "at least one healthy and nothing unhealthy".
       # Then the whole chain, through the distribution. Behind basic auth, every path without the pair
       # is a 401, which proves the function is on the door; with it, /readyz is the API answering
-      # through CloudFront, the balancer and its origin-verify rule, and / is the SSR server doing
+      # through CloudFront and the balancer, and / is the SSR server doing
       # the same. The pair is the workflow's secret for this (ADR 0046), and the checks that need
       # it are skipped with a warning until it is set on the environment. Deployed open (ADR 0101),
       # the same three paths answer 200 to nobody in particular, and the pair is not sent. Last, both
@@ -387,7 +389,7 @@ jobs:
           # Which commit each process was built from. Neither answer is kept at the edge: /api/* is
           # CachingDisabled, and /version says `private, no-store`, which the pages policy's minimum TTL of 0
           # obeys, and the distribution was invalidated a moment ago anyway. And the wait above returns only
-          # once each service is down to one deployment, this run's. So the first answer should be the
+          # once the service is down to one deployment, this run's. So the first answer should be the
           # release's, and the few tries after it, ten seconds apart, are there so that one dropped request
           # is not a failed release; a wrong sha every time is.
           for path in /version /api/version; do

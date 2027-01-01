@@ -3,13 +3,14 @@
  *
  *   node scripts/check-site.mjs <env> [<cdk.out>]
  *
- * site.mjs restates four members of Site.cs for dev-env.mjs and dev-check.mjs, and the acceptance
+ * site.mjs restates members of Site.cs for dev-env.mjs and dev-check.mjs, and the acceptance
  * test expects of a site what it says: the names that redirect, whether a crawler may index it, and
  * whether a game page is behind the web ACL's challenge.
  * A change to Site.cs that missed it would leave that test checking the old rules. So this compares
  * it with what the CDK app synthesised for the environment, which is Site.cs at work: the names on
  * the distribution, on the certificate and in the zone, where the App stack says the site answers,
- * whether the SSR server is told it is indexable, and which rules the web ACL holds.
+ * whether the SSR server is told it is indexable, which rules the web ACL holds, and which parameters
+ * set by hand the App stack looks for, since dev-env.mjs's resume asks for the same ones before it starts.
  *
  * And one number no script reads, held the same way so that neither environment's changes unsaid:
  * how many days of backups the database keeps (ADR 0107).
@@ -74,6 +75,16 @@ same('whether the SSR server is told the site is indexable',
         .flatMap((task) => task.ContainerDefinitions ?? [])
         .some((container) => (container.Environment ?? []).some((e) => e.Name === 'SITE_INDEXABLE' && e.Value === 'true')),
     where.indexable);
+// CloudFormation refuses a change set where one of these does not exist. One the stack asked for and resume did
+// not would stop production's first deploy after its holding page was gone.
+same('the parameters set by hand that the App stack does not deploy without',
+    Object.values(app.Parameters ?? {})
+        .filter((parameter) => parameter.Type.startsWith('AWS::SSM::Parameter::'))
+        .map((parameter) => parameter.Default)
+        // Ours alone: the CDK has every stack look for its bootstrap's version, which `cdk bootstrap` sets.
+        .filter((name) => name.startsWith('/mvgl/'))
+        .sort(),
+    [...where.handSetParameters].sort());
 // The one rule that decides who gets a game page: found by its name, so that its going is a failure too.
 same("whether the challenge on game pages lets a crawler by on its User-Agent",
     resources(waf, 'AWS::WAFv2::WebACL').flatMap((acl) => acl.Rules)

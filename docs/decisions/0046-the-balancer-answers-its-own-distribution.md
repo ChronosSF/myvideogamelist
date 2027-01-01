@@ -4,7 +4,9 @@
 **Amends:** [0044](0044-what-the-deployment-walkthrough-settled.md), the CloudFront section
 **Amended by:** [0098](0098-one-rate-rule-at-the-edge.md): the distribution now names a web ACL, the WAF that
 "Not here" leaves out, with one rate rule; and [0101](0101-devs-basic-auth-comes-off-for-the-trial.md): dev's
-basic auth is off for the trial, and §4's proof reads which way the stack was deployed
+basic auth is off for the trial, and §4's proof reads which way the stack was deployed; and
+[0121](0121-one-task-runs-both-processes-behind-a-balancer-with-no-public-address.md), which takes the balancer off
+the internet and retires the origin-verify header
 
 ## Context
 

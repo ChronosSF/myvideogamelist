@@ -19,10 +19,13 @@ public sealed class Edge : Construct
     public Distribution Distribution { get; }
 
     public Edge(Construct scope, string id, Site site, ApplicationLoadBalancer alb, ICertificate certificate,
-        string webAclArn, IKeyValueStore basicAuthStore, string originVerifyValue)
+        string webAclArn, IKeyValueStore basicAuthStore)
         : base(scope, id)
     {
-        var origin = new LoadBalancerV2Origin(alb, new LoadBalancerV2OriginProps
+        // A VPC origin: CloudFront reaches the balancer over a private connection into the VPC, and nothing else
+        // reaches it at all (ADR 0121). It asks for no header to prove whose distribution this is, as it did
+        // while it was public.
+        var origin = VpcOrigin_.WithApplicationLoadBalancer(alb, new VpcOriginWithEndpointProps
         {
             ProtocolPolicy = OriginProtocolPolicy.HTTPS_ONLY,
             OriginSslProtocols = [OriginSslPolicy.TLS_V1_2],
@@ -30,10 +33,6 @@ public sealed class Edge : Construct
             // seconds (ADR 0034), and the reader should get the API's 502 that says what happened,
             // not CloudFront's 504 cutting in at the same moment.
             ReadTimeout = Duration.Seconds(60),
-            // How the balancer knows a request came through this distribution and not through some
-            // other (ADR 0046): its listener's rules require the header, and its default action is
-            // a 403. The value is a Secrets Manager dynamic reference, resolved by CloudFormation.
-            CustomHeaders = new Dictionary<string, string> { [site.OriginVerifyHeader] = originVerifyValue },
         });
 
         // One function on the viewer request of every behaviour, the default included, before the cache
