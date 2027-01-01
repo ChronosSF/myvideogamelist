@@ -348,7 +348,8 @@
     line-height: 1.2;
 }
 
+/* A tone, not an opacity: the label's own tone at 75% is 4.35:1 on the page, under WCAG AA's 4.5. */
 .profile-chart-year {
+    color: var(--color-fg-faint);
     font-size: 0.625rem;
-    opacity: 0.75;
 }
