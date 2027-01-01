@@ -172,11 +172,16 @@ function database(side, identifier) {
     return r.value;
 }
 
-/** The image tag a service's running task definition names for one of its containers. */
-function serviceTag(side, service, container) {
-    const definition = aws(side, ['ecs', 'describe-services', '--cluster', `mvgl-${side.env}`, '--services', service,
-        '--query', 'services[0].taskDefinition']).value;
-    return imageTag(side, definition, container);
+/**
+ * The image tag the running API's task definition names. The API runs in `web`, beside the SSR server, or in `api`
+ * by itself where dev has not been moved yet, or was sent back by a deploy that failed (ADR 0121).
+ */
+function apiTag(side) {
+    const active = aws(side, ['ecs', 'describe-services', '--cluster', `mvgl-${side.env}`, '--services', 'web', 'api',
+        '--query', 'services[?status==`ACTIVE`].{name: serviceName, definition: taskDefinition}']).value ?? [];
+    const service = active.find((s) => s.name === 'web') ?? active.find((s) => s.name === 'api');
+    if (!service) fail(`${side.env} has no service that runs the API, neither web nor api.`);
+    return imageTag(side, service.definition, 'api');
 }
 
 function imageTag(side, definition, container) {
@@ -430,7 +435,7 @@ async function rehearse() {
             }
             const migrations = runningMigrations(DEV);
             if (migrations.length > 0) fail(`A migration task is running (${migrations.join(', ')}). Wait for the release to finish.`);
-            findings.apiTag = serviceTag(DEV, 'web', 'api');
+            findings.apiTag = apiTag(DEV);
             findings.migrateTag = imageTag(DEV, 'mvgl-dev-migrate', 'migrate');
             note(`Dev's database: PostgreSQL ${live.version}. Its API runs ${findings.apiTag}, its migration task ${findings.migrateTag}.`);
             if (findings.apiTag !== findings.migrateTag) note('  The two differ, so the migration on the stand-in is not the one the API was migrated with.');

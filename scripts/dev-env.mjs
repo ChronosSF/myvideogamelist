@@ -246,8 +246,12 @@ function databaseStatus() {
     return r.value;
 }
 
+/**
+ * The services that are up: `web`, or `api` and `ssr` in an environment still in the shape before ADR 0121, or
+ * sent back to it by a deploy that failed. A name that is not there is no error.
+ */
 function services() {
-    const r = aws(['ecs', 'describe-services', '--cluster', NAMES.cluster, '--services', 'web',
+    const r = aws(['ecs', 'describe-services', '--cluster', NAMES.cluster, '--services', 'web', 'api', 'ssr',
         '--query', 'services[?status==`ACTIVE`].{name:serviceName,running:runningCount,desired:desiredCount}'],
         { allowFailure: true });
     return r.ok && Array.isArray(r.value) ? r.value : [];

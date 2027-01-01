@@ -435,7 +435,7 @@ available.
 1. **In Cloudflare's dashboard**, under Turnstile, add a widget: named for the site and the environment,
    with the environment's host (`dev.myvideogamelist.net`) and the mode **Managed**. It shows a site key
    and a secret key.
-2. **Set the pair:**
+2. **Set the pair**, in Git Bash with `MSYS_NO_PATHCONV=1` in front, since the names start with `/`:
 
    ```bash
    aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/turnstile/site-key --type SecureString --value "<site key>"
@@ -461,7 +461,8 @@ there is the placeholder still in the parameter, or a task started before the pa
 The client id and secret of the Twitch application the API asks IGDB as (ADR 0005) are two SecureString
 parameters, which the `App` stack hands to the API as `Igdb__ClientId` and `Igdb__ClientSecret`, and does not
 deploy without (ADR 0121); `dev-env.mjs resume` asks for them before it starts. A task reads them as it starts, so
-a corrected one needs the restart too, as Turnstile's pair does.
+a corrected one needs the restart too, as Turnstile's pair does. In Git Bash put `MSYS_NO_PATHCONV=1` in front,
+since the names start with `/`:
 
 ```bash
 aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/igdb/client-id --type SecureString --value "<client id>"
@@ -476,10 +477,13 @@ aws ssm put-parameter --profile mvgl-dev --name /mvgl/dev/igdb/client-secret --t
 Once, for dev, which was deployed in the shape before ADR 0121. Production never was. **Dev is away for several
 minutes in step 3**, so choose the time and tell the testers. With the `mvgl-dev` profile signed in, in bash:
 
-1. **Copy the four keys** from the secrets to the parameters. Nothing is printed, and the secrets stay:
+1. **Copy the four keys** from the secrets to the parameters. No key is printed, and the secrets stay. A key that
+   cannot be read stops it before anything is written for that key, and it can be run again from the start:
 
    ```bash
-   copy() { aws ssm put-parameter --profile mvgl-dev --type SecureString --name "/mvgl/dev/$3" --value "$(aws secretsmanager get-secret-value --profile mvgl-dev --secret-id "mvgl/dev/$1" --query SecretString --output text | jq -er ".$2")"; }
+   export MSYS_NO_PATHCONV=1
+   field() { node -e 'let v; try { v = JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]]; } catch {} if (!v) { console.error("No " + process.argv[1] + " to copy."); process.exit(1); } process.stdout.write(v);' "$1"; }
+   copy() { local value; value=$(aws secretsmanager get-secret-value --profile mvgl-dev --secret-id "mvgl/dev/$1" --query SecretString --output text | field "$2") && aws ssm put-parameter --profile mvgl-dev --type SecureString --overwrite --name "/mvgl/dev/$3" --value "$value"; }
    copy igdb ClientId igdb/client-id && copy igdb ClientSecret igdb/client-secret && copy turnstile SiteKey turnstile/site-key && copy turnstile SecretKey turnstile/secret-key
    ```
 
