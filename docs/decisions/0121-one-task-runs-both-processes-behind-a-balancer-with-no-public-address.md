@@ -92,7 +92,7 @@ change of its own once dev has moved.
 
 ## Consequences
 
-- **An awake environment is about $60 a month before tax from February 2027**, and about $73 until then, while the
+- **An awake environment is about $60 a month before tax from February 2027**, and about $74 until then, while the
   web ACL is charged as [0120](0120-a-search-engine-passes-the-challenge-once-aws-has-verified-it.md) says.
 - **Dev is away for several minutes, once, as it moves.** The task has to be told the distribution's id, so
   CloudFormation points the distribution at the new balancer before the new task exists. If the task then fails,

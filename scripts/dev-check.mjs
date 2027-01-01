@@ -163,7 +163,8 @@ async function theFirewall(who) {
     // Bot Control labels a request for the rules after it to read, and refuses nobody: a group has an override
     // where a rule has an action (ADR 0120).
     const others = rules.slice(1).map((r) => `${r.Name} (${Object.keys(r.Action ?? r.OverrideAction ?? {})[0] ?? 'no action'})`);
-    const meant = ['bot-control (Count)', 'unverified-search-crawlers (Count)', 'discord-previews (Challenge)', 'challenge-game-pages (Challenge)'];
+    const meant = ['bot-control (Count)', 'unverified-search-crawlers (Count)', 'discord-previews (Challenge)',
+        'pages-per-search-engine (Block)', 'challenge-game-pages (Challenge)'];
     report(acl !== undefined && others.join() === meant.join(),
         `the web ACL's other rules are ${meant.join(', ')}`,
         `${others.join(', ') || 'none'}${others.join() === meant.join() ? '' : `; ${WAF_STACK} is deployed by hand, never by the pipeline`}`);

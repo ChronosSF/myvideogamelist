@@ -14,7 +14,7 @@ The stacks, split by lifetime, named `Mvgl-<env>-<part>`:
 | `Alerts` | long-lived | the topic the alarms send to, and the owner's email subscription to it (ADR 0080) |
 | `EdgeAlerts` | long-lived, `us-east-1` | the same again, for the edge's alarms, which CloudFront's Region obliges to live there (ADR 0110) |
 | `Migrate` | each release | the task that runs the migration bundle |
-| `Waf` | disposable, `us-east-1` | the web ACL on the distribution, its rate rule, the challenge on game pages and who it lets by, and the log of what it refuses (ADR 0098, 0119, 0120) |
+| `Waf` | disposable, `us-east-1` | the web ACL on the distribution, its rate rule, the challenge on game pages and who it lets by, and the log of what it refuses (ADR 0098, 0119, 0120, 0122) |
 | `App` | disposable | the balancer, the service whose one task runs both processes (ADR 0121), the distribution in front of the balancer, the DNS alias, the alarms |
 | `EdgeAlarms` | disposable, `us-east-1` | the alarms on the distribution and its viewer-request function (ADR 0110) |
 
@@ -769,7 +769,7 @@ beside `RequestsPerFiveMinutes` in `src/Infra/WafStack.cs`.
   ```bash
   aws wafv2 get-rate-based-statement-managed-keys --profile mvgl-dev --region us-east-1 --scope CLOUDFRONT --web-acl-name mvgl-dev-edge --web-acl-id <id> --rule-name requests-per-address
   ```
-- **The ACL costs about $20 a month awake until 31 January 2027**: $5 for itself, $1 for each of its five rules
+- **The ACL costs about $21 a month awake until 31 January 2027**: $5 for itself, $1 for each of its six rules
   and $10 for Bot Control ([below](#the-challenge-on-game-pages)), prorated by the hour, and $0.60 a million
   requests. Nothing parked. From 1 February AWS charges about $7.30 a month for the distribution, and the same
   $0.60, and nothing for the rest.
@@ -810,6 +810,10 @@ by, and how AWS knows them, is ADR 0120.
 - **Let by:** Google's, Bing's, Apple's and DuckDuckGo's crawlers and Search Console's own fetch, from an address
   AWS has verified; Facebook's, X's, LinkedIn's and Telegram's link previews, the same way; and Discord's, which it
   cannot verify, by name, thirty pages in five minutes from everywhere together.
+- **Each search engine is given sixty game pages in five minutes**, then a 429 until it slows down, so that one of
+  them cannot spend what readers' pages need (`pages-per-search-engine`, ADR 0122). Its refusals are in the ACL's
+  log, by `terminatingRuleId`. A few in a burst are the rule at work; the same search engine refused day after day
+  means the limit is too low, since a search engine drops pages it keeps being refused.
 - **On dev a search engine's name is still enough**, while the verification is on trial
   (`Site.TrustsCrawlerNames`). Production goes by the address from its first deploy.
 - **Moves inside the site, the API and every other page are outside it.** So is the `.data` of a game page, which

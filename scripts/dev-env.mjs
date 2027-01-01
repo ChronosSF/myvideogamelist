@@ -6,7 +6,7 @@
  * WHAT THIS IS FOR
  * ---------------------------------------------------------------------------------------------
  * An idle dev environment pays for its load balancer, not its containers (ADR 0044): awake it is
- * about $60 a month in Frankfurt from February 2027, and $73 until then, the edge's web ACL included (ADR 0098), and with the application
+ * about $60 a month in Frankfurt from February 2027, and $74 until then, the edge's web ACL included (ADR 0098), and with the application
  * stack destroyed, the database stopped and the web ACL's stack gone it is about $4.64. Parking is
  * five commands in a fixed order with a wait in the middle, and the order is load-bearing — stop the
  * database only once the application stack is gone, or /healthz keeps the task running and
@@ -121,16 +121,16 @@ const INFRA = path.join(REPO_ROOT, 'infra');
 
 // Cost rows from ADR 0044's table for Frankfurt, always-on dollars a month. Approximate on
 // purpose: the balancer and the database bill started hours in full.
-// The web ACL is ADR 0098's and 0120's: until 31 January 2027, $5 for the ACL, $1 for each of its five rules
+// The web ACL is ADR 0098's, 0120's and 0122's: until 31 January 2027, $5 for the ACL, $1 for each of its six rules
 // and $10 for Bot Control, prorated by the hour, and $0.60 a million requests, with $0.40 a million challenges
 // beside them. From 1 February AWS charges about $7.30 for the distribution it protects and the same $0.60,
 // and nothing for the rest.
 const COST = {
-    awake: '≈ $73 a month, and ≈ $60 from February 2027: everything is running, the edge\'s web ACL included',
+    awake: '≈ $74 a month, and ≈ $60 from February 2027: everything is running, the edge\'s web ACL included',
     appOnly: '≈ $19 a month: the database runs, the application stack is gone',
     parked: '≈ $4.64 a month: the idle floor — storage, secrets, zones, images',
     broken: 'the application stack is up but the database is not: every page fails and the balancer bills anyway',
-    aclLeft: 'the web ACL\'s stack outlived the application stack, about $20 a month, and nothing from February 2027, for nothing. Park again to destroy it',
+    aclLeft: 'the web ACL\'s stack outlived the application stack, about $21 a month, and nothing from February 2027, for nothing. Park again to destroy it',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -494,7 +494,7 @@ function park() {
         note(`Database ${NAMES.database}: stopping. Instance hours stop; storage and backups keep billing.`);
     }
 
-    // Last, because it is the cheapest thing left billing, about $20 a month and less from February 2027, and a failure here must not
+    // Last, because it is the cheapest thing left billing, about $21 a month and less from February 2027, and a failure here must not
     // keep the database from stopping. Never before App: the distribution holds the ACL, and AWS WAF
     // refuses to delete an ACL something still uses. --exclusively, because App depends on this stack,
     // and a destroy without it selects the stacks that depend on the one named (ADR 0098).
