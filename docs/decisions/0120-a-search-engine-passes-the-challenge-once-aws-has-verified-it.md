@@ -3,7 +3,9 @@
 **Status:** Implemented; proved only by a deploy of `Waf`, which is by hand (`infra/README.md`, "The challenge
 on game pages"). Puts the challenge of [0119](0119-a-game-page-is-given-to-a-browser-that-answers-a-challenge-on-dev-alone.md)
 on production too, and supersedes its §4, which kept it on dev. Part of
-[#446](https://github.com/ChronosSF/myvideogamelist/issues/446).
+[#446](https://github.com/ChronosSF/myvideogamelist/issues/446). Since
+[0122](0122-each-search-engine-reads-sixty-game-pages-in-five-minutes.md) there is a sixth rule, which bounds how fast
+each search engine §2 lets by may read game pages.
 
 ## Context
 

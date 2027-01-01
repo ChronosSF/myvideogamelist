@@ -11,8 +11,8 @@ namespace Infra;
 /// first rule counts in five minutes is answered 429 until it slows down, so that no one address can spend
 /// the four IGDB calls a second the whole site shares (ADR 0098). The rest are for the crawler that comes from
 /// hundreds of addresses: a game page is given only to a browser that has answered a silent challenge
-/// (ADR 0119), to a search engine AWS WAF has verified, and to what draws a link's preview (ADR 0120).
-/// Everything else is allowed.
+/// (ADR 0119), to a search engine AWS WAF has verified, and to what draws a link's preview (ADR 0120), and each
+/// search engine is given only so many (ADR 0122). Everything else is allowed.
 /// </summary>
 /// <remarks>
 /// A stack of its own, beside <c>EdgeCert</c> rather than in it, because it bills by the hour and
@@ -131,6 +131,17 @@ public sealed class WafStack : Stack
     /// </summary>
     public const int DiscordPreviewsPerFiveMinutes = 30;
 
+    /// <summary>The name of the rule that bounds how fast each search engine reads game pages, and of its metrics.</summary>
+    public const string SearchEnginePaceRuleName = "pages-per-search-engine";
+
+    /// <summary>
+    /// How many game pages each verified search engine may ask for in <see cref="WindowSeconds"/> before it is
+    /// answered 429. Half of the 120 the API lets all game pages read from IGDB in that time
+    /// (<c>GamePageShare</c>: one every two and a half seconds), so that one of them in a hurry leaves the other
+    /// half to readers. Applebot asked for up to 126, and readers were refused (ADR 0122).
+    /// </summary>
+    public const int PagesPerSearchEnginePerFiveMinutes = 60;
+
     /// <summary>What every label of Bot Control's begins with.</summary>
     private const string BotLabel = "awswaf:managed:aws:bot-control:bot:";
 
@@ -176,7 +187,7 @@ public sealed class WafStack : Stack
             Name = site.WebAclName,
             // AWS WAF's pattern for a description admits letters, digits, spaces and + = : # @ / - , . and
             // nothing else: no parentheses, no apostrophe.
-            Description = $"A rate-based rule and a challenge on game pages for {site.Host}, ADR 0098, 0119 and 0120",
+            Description = $"A rate-based rule and a challenge on game pages for {site.Host}, ADR 0098, 0119, 0120 and 0122",
             Scope = "CLOUDFRONT",
             DefaultAction = new CfnWebACL.DefaultActionProperty { Allow = new CfnWebACL.AllowActionProperty() },
             VisibilityConfig = Visibility(site.WebAclName),
@@ -188,7 +199,7 @@ public sealed class WafStack : Stack
                     Content = ResponseBody,
                 },
             },
-            Rules = new object[] { RateRule(), BotControlRule(), UnverifiedCrawlersRule(), DiscordRule(), ChallengeRule(site) },
+            Rules = new object[] { RateRule(), BotControlRule(), UnverifiedCrawlersRule(), DiscordRule(), SearchEnginePaceRule(), ChallengeRule(site) },
         });
 
         // What the rule refused, for two weeks or until a park, whichever comes first: AWS WAF keeps its
@@ -389,6 +400,57 @@ public sealed class WafStack : Stack
     };
 
     /// <summary>
+    /// Past <see cref="PagesPerSearchEnginePerFiveMinutes"/>, a verified search engine is answered 429 until it
+    /// slows down. Under it, <see cref="ChallengeRule"/> lets it by.
+    /// </summary>
+    /// <remarks>
+    /// A block, where <see cref="DiscordRule"/> challenges: a crawler cannot answer a challenge, and a 429 is what
+    /// tells a search engine to slow its crawl. With no body, since nobody but a crawler is sent it. Only verified
+    /// ones are counted, so that a crawler that takes Google's name cannot spend Google's count.
+    /// </remarks>
+    private static CfnWebACL.RuleProperty SearchEnginePaceRule() => new()
+    {
+        Name = SearchEnginePaceRuleName,
+        Priority = 4,
+        Action = new CfnWebACL.RuleActionProperty
+        {
+            Block = new CfnWebACL.BlockActionProperty
+            {
+                CustomResponse = new CfnWebACL.CustomResponseProperty
+                {
+                    ResponseCode = 429,
+                    ResponseHeaders = new object[]
+                    {
+                        new CfnWebACL.CustomHTTPHeaderProperty { Name = "Retry-After", Value = RetryAfterSeconds },
+                    },
+                },
+            },
+        },
+        Statement = new CfnWebACL.StatementProperty
+        {
+            RateBasedStatement = new CfnWebACL.RateBasedStatementProperty
+            {
+                Limit = PagesPerSearchEnginePerFiveMinutes,
+                EvaluationWindowSec = WindowSeconds,
+                // A count for each name Bot Control labels, whatever address it comes from, so that one search
+                // engine's burst never refuses another.
+                AggregateKeyType = "CUSTOM_KEYS",
+                CustomKeys = new object[]
+                {
+                    new CfnWebACL.RateBasedStatementCustomKeyProperty
+                    {
+                        LabelNamespace = new CfnWebACL.RateLimitLabelNamespaceProperty { Namespace = BotLabel + "name:" },
+                    },
+                },
+                // Written out rather than All(AGamePage(), Verified(SearchEngines)): AWS WAF refuses an AND
+                // directly inside an AND, at the deploy and not at the synthesis.
+                ScopeDownStatement = All(AGamePage(), Labelled("verified"), Named(SearchEngines)),
+            },
+        },
+        VisibilityConfig = Visibility(SearchEnginePaceRuleName),
+    };
+
+    /// <summary>
     /// A game page asked for as a document is given to a browser that holds a token from AWS WAF's silent
     /// challenge, and any other client is answered with the challenge, a 202, instead (ADR 0119), but for a
     /// verified search engine and what draws a link's preview (ADR 0120).
@@ -405,7 +467,7 @@ public sealed class WafStack : Stack
         return new CfnWebACL.RuleProperty
         {
             Name = ChallengeRuleName,
-            Priority = 4,
+            Priority = 5,
             Action = new CfnWebACL.RuleActionProperty { Challenge = new CfnWebACL.ChallengeActionProperty() },
             ChallengeConfig = new CfnWebACL.ChallengeConfigProperty
             {
@@ -443,7 +505,11 @@ public sealed class WafStack : Stack
 
     /// <summary>One of <paramref name="names"/>, whose address Bot Control has checked against its owner's.</summary>
     private static CfnWebACL.StatementProperty Verified(string[] names) =>
-        All(Labelled("verified"), Any([.. names.Select(name => Labelled($"name:{name}"))]));
+        All(Labelled("verified"), Named(names));
+
+    /// <summary>One of <paramref name="names"/> as Bot Control labels it, verified or not.</summary>
+    private static CfnWebACL.StatementProperty Named(string[] names) =>
+        Any([.. names.Select(name => Labelled($"name:{name}"))]);
 
     /// <summary>A request Bot Control gave a label, which only a rule after it can read.</summary>
     private static CfnWebACL.StatementProperty Labelled(string label) => new()
