@@ -108,13 +108,13 @@ public sealed record Site(string Env)
     public string OriginVerifySecretName => $"mvgl/{Env}/origin-verify";
 
     /// <summary>
-    /// Whether the site is behind HTTP basic auth at the edge (ADR 0046). Dev's comes off while it is open
-    /// to its testers (ADR 0101), and this line is the whole of that: deployed with it, the distribution
-    /// asks nobody for the pair; changed back and deployed, it asks again. The App stack says which it was
-    /// deployed with in its <c>BasicAuth</c> output, which is what every check of the site reads.
-    /// Production is behind it from its first deploy, and opening it is the launch (ADR 0103).
+    /// Whether the site is behind HTTP basic auth at the edge (ADR 0046): every environment but production,
+    /// which this line opened at its launch (ADR 0103). It is the whole of that: deployed with it false, the
+    /// distribution asks nobody for the pair; changed back and deployed, it asks again. The App stack says
+    /// which it was deployed with in its <c>BasicAuth</c> output, which is what every check of the site reads.
+    /// Dev's was off while the trial ran there (ADR 0101).
     /// </summary>
-    public bool BehindBasicAuth => Env != "dev";
+    public bool BehindBasicAuth => !IsProduction;
 
     /// <summary>
     /// The CloudFront function on the viewer request, which is also the name of its metrics, the

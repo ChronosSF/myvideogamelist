@@ -43,14 +43,13 @@ through the distribution, and no parameter that would open one.
 ## Production
 
 `-c env=prod` synthesises the same stacks in the production account, less `Dns`, and beside them
-`Mvgl-prod-Holding`, below, and `Mvgl-prod-Email`, in the next section. Of the application's own,
-none is deployed yet (ADR 0103). What differs from dev is four members of `Site`:
+`Mvgl-prod-Holding`, below, and `Mvgl-prod-Email`, in the next section. What differs from dev is four members of `Site`:
 
 - **`www` only redirects to the apex.** The edge certificate covers it, `App` points it at the
   distribution, and the viewer-request function answers it, and any other name, with a 301 to the same
   address on the host.
 - **The site is indexable.** The SSR server is given `SITE_INDEXABLE=true` (ADR 0036).
-- **It is behind basic auth until a pull request opens it**, which is the launch: `Site.BehindBasicAuth`.
+- **It is open, where dev is behind basic auth**, since the pull request that launched it: `Site.BehindBasicAuth`.
 - **Its database keeps fourteen days of backups**, where dev's keeps seven: `Site.BackupRetentionDays`
   (ADR 0107, and [Restoring the database](#restoring-the-database)).
 
@@ -693,10 +692,10 @@ CloudFront section, and `Edge.cs` says it again beside each one. Three things ar
   community times (ADR 0044, D-8). The exemption is a regular expression in
   `src/Infra/functions/viewer-request.js`; a new public aggregate fetched the same way joins it there.
 
-- **Whether an environment is behind it at all is one line**, `Site.BehindBasicAuth` (ADR 0101). Dev's
-  is off while the trial runs: no behaviour names the function, which is still made, and the pair stays
-  in the store. Putting the door back is that line, a merge and a run of Deploy dev. `park` takes the
-  site away sooner than that.
+- **Whether an environment is behind it at all is one line**, `Site.BehindBasicAuth` (ADR 0101).
+  Production's is off since its launch, and its function only redirects `www`; the pair stays in the store.
+  Putting the door back is that line, a merge and a run of Deploy prod. Dev's was off while the trial ran,
+  and is on from dev's first deploy or resume after the launch.
 
 - **The balancer answers only our distribution**, because nothing else can reach it: it has no public address, and
   CloudFront's private connection to it, the VPC origin, can be named only by a distribution of this account (ADR

@@ -135,8 +135,8 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   processes in one ARM task**, the SSR server asking the API over loopback, behind a balancer with no public
   address that only our distribution reaches, through a VPC origin (ADR 0121); stopping the API stops the site, and
   an image pushed before that record does not start. The site is behind basic auth at the edge, with three public
-  aggregate endpoints exempt, **except where `Site.BehindBasicAuth` is false, which it is for dev while the
-  trial runs**: no behaviour then names the function, the App stack's `BasicAuth` output says which was
+  aggregate endpoints exempt, **except where `Site.BehindBasicAuth` is false, which it is for
+  production since its launch**: nothing then asks for the pair, the App stack's `BasicAuth` output says which was
   deployed, and the smoke test, `resume` and `dev-check` read that rather than assume (ADR 0101). See `docs/decisions/0044-*`, `0046-*` and `infra/README.md`.
   **The distribution's web ACL is `Mvgl-<env>-Waf`, in `us-east-1`, which the pipeline never deploys**:
   `resume` makes it before `App`, which reads its ARN when it deploys and fails without it, and `park`
@@ -155,9 +155,9 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   has, in the production account, less `Dns`: the domain's zone was made by hand and is looked up, never
   made. What differs is four members of `Site`: `www` only redirects to the apex, the SSR server is
   given `SITE_INDEXABLE=true`, the database keeps fourteen days of backups where dev's keeps seven
-  (ADR 0107), and the site is behind basic auth until a pull request opens it, which is the launch.
+  (ADR 0107), and the site is open where dev is behind basic auth, which opening it at launch decided.
   The redirect and the door are one viewer-request function, since a behaviour holds one for
-  each event, and it is on a behaviour only where it has a job, so dev's distribution names none.
+  each event, and it is on a behaviour only where it has a job: on dev the door, on production the redirect.
   `Deploy dev` and `Deploy prod` both call `deploy.yml`: a change to the steps is a change to both,
   and production's run waits for the `prod` environment's reviewers. **Each caller says
   `secrets: inherit`**, because a called workflow's job gets its environment's secret only when the
@@ -166,7 +166,7 @@ ROADMAP.md                      Not the plan any more: where it lives (GitHub is
   read. Production's application stack is first made by hand, with `dev-env.mjs resume --env prod`,
   once the holding page's stack is destroyed, since the two answer by the same names. `scripts/site.mjs`
   restates `Site.cs` for the two scripts, and CI holds it to each synthesis with
-  `scripts/check-site.mjs`. Nothing of it is deployed yet. See `docs/decisions/0103-*` and
+  `scripts/check-site.mjs`. See `docs/decisions/0103-*` and
   `infra/README.md`.
 
 - **The SSR server holds an idle connection 5 seconds longer than the balancer, which the stack tells it,
