@@ -6,7 +6,8 @@ proof now reads which way the stack was deployed. It also sets aside
 [0044](0044-what-the-deployment-walkthrough-settled.md)'s basic auth on every behaviour, for as long as
 `Site.BehindBasicAuth` is false for an environment. What "true for any other environment" means for
 production is [0103](0103-production-is-the-same-stacks-behind-an-approval.md) §5, and since that record
-the door and the redirect of `www` are one function.
+the door and the redirect of `www` are one function. **The trial ended with production's launch**: the line
+is now true for dev, whose door is back from its next deploy, and false for production.
 
 ## Context
 

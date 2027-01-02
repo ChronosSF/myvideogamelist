@@ -12,6 +12,9 @@ means for production, and decides 0044's D-5 for it.
 > database keeps fourteen days of backups where dev's keeps seven. And two of the sizes §2 leaves "to be
 > decided" are: #415 and #416, the NAT gateway and the standby, are not for launch
 > ([0108](0108-production-launches-without-a-nat-gateway-and-in-one-zone-until-the-site-earns-them.md)).
+>
+> **Since the launch** production's door is off and dev's is back on (§5): `Site.BehindBasicAuth` is
+> `!IsProduction`.
 
 ## Context
 

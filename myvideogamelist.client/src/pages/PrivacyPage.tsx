@@ -6,7 +6,7 @@ import { pageMeta, siteConfig } from '@/lib/seo';
 import type { Route } from './+types/PrivacyPage';
 
 /** When the policy last changed. Change it with the words: it is how a reader tells that they moved. */
-const UPDATED = '28 December 2026';
+const UPDATED = '3 January 2027';
 
 const H2 = 'type-title text-xl text-fg-strong mt-10 mb-3';
 const P = 'text-fg-soft leading-relaxed mb-3';
@@ -52,8 +52,9 @@ export function meta({ loaderData }: Route.MetaArgs) {
  * (ADR 0094), a profile private by default (ADR 0025), and the log groups' and backups' retention in
  * `infra/`.
  *
- * *If you joined during the trial* is the trial's promise, and goes once its accounts have moved. The check
- * before a game page is not the trial's: every deployed site has it, so what this page says of it stays.
+ * *If you joined during the trial* says where the trial's accounts went, and goes once the trial's copy is
+ * deleted. The check before a game page is not the trial's: every deployed site has it, so what this page says
+ * of it stays.
  */
 export default function PrivacyPage() {
     return (
@@ -87,10 +88,10 @@ export default function PrivacyPage() {
 
                     <h2 className={H2}>If you joined during the trial</h2>
                     <p className={P}>
-                        Until it launches, MyVideoGameList runs as a trial at dev.myvideogamelist.net. If you have an
-                        account there, it moves to myvideogamelist.net at launch with everything in it, and you sign
-                        in with the same email address and password. Once it has moved, the trial&rsquo;s copy is
-                        deleted. If you would rather not move, delete your account before launch.
+                        Before it launched, MyVideoGameList ran as a trial at dev.myvideogamelist.net. If you had an
+                        account there, it moved to myvideogamelist.net at launch with everything in it, and you sign
+                        in the way you did before. The trial&rsquo;s copy is deleted once we are sure that nothing
+                        was lost in the move.
                     </p>
 
                     <h2 className={H2}>What we keep</h2>
