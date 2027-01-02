@@ -6,7 +6,7 @@ import { pageMeta, siteConfig } from '@/lib/seo';
 import type { Route } from './+types/PrivacyPage';
 
 /** When the policy last changed. Change it with the words: it is how a reader tells that they moved. */
-const UPDATED = '28 December 2026';
+const UPDATED = '3 January 2027';
 
 const H2 = 'type-title text-xl text-fg-strong mt-10 mb-3';
 const P = 'text-fg-soft leading-relaxed mb-3';
